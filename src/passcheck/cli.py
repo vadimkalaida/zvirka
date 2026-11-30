@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--passport", required=True)
     chk.add_argument("--ds160", nargs="*", default=[], help="DS-160 review-page screenshots")
     chk.add_argument("--ds160-text", help="text file copied from the DS-160 review page")
+    chk.add_argument("--deep", action="store_true", help="thorough (slower) passport scan")
     args = ap.parse_args(argv)
 
     if args.self_test:
@@ -126,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     text = Path(args.ds160_text).read_text(encoding="utf-8") if args.ds160_text else None
     t = time.time()
-    result = run_check(OcrEngine(), passport, ds_images, text)
+    result = run_check(OcrEngine(), passport, ds_images, text, deep=args.deep)
     print(format_result(result))
     print(f"\n({time.time() - t:.1f}s)")
     return 0

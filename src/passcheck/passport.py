@@ -14,8 +14,20 @@ from .normalize import fold_to_latin, to_mrz_name, transliterate_ua
 from .passport_ua import _same_latin, has_ukrainian_labels, read_data_page, resolve_native_name
 
 
-def read_passport(engine, image, today: date | None = None) -> PassportRecord:
+def read_passport(engine, image, today: date | None = None, deep: bool = False) -> PassportRecord:
+    """Read a passport/ID photo. `deep=True` is the slower «Ретельне сканування»: the photo is
+    also straightened and enhanced, re-read several times, and the readings merged safely."""
     lines, img, reading = _best_orientation(engine, image, today)
+    record = assemble(engine, lines, img, reading, today)
+    if deep:
+        from .deep_scan import deep_read
+
+        record = deep_read(engine, img, lines, record, today)
+    return record
+
+
+def assemble(engine, lines, img, reading, today) -> PassportRecord:
+    """Build a PassportRecord from one OCR pass over one (already upright) image."""
     record = PassportRecord()
     page_text_tokens = _page_tokens(lines)
 
@@ -27,7 +39,16 @@ def read_passport(engine, image, today: date | None = None) -> PassportRecord:
         record.name_truncated = res.name_truncated
         ukrainian = res.issuing_state == "UKR" and res.doc_format == "TD3"
         page = (
-            read_data_page(lines, res.surname, res.given_names, res.expiry_date, engine, img, today)
+            read_data_page(
+                lines,
+                res.surname,
+                res.given_names,
+                res.expiry_date,
+                engine,
+                img,
+                today,
+                mrz_birth=res.birth_date,
+            )  # fmt: skip
             if ukrainian
             else None
         )

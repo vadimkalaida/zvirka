@@ -61,6 +61,7 @@ _LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁи", "aeopcyxknitmr
 # OCR swaps і/и/ї and щ/ш freely; no two labels differ only by these.
 _UA_FOLD = str.maketrans({"і": "и", "ї": "и", "щ": "ш", "’": "'", "ʼ": "'", "`": "'"})
 _OCR_CONF_MIN = 0.8
+_AUTHORITY_CONF_MIN = 0.95
 _ANCHOR_MIN_SCORE = 88
 
 
@@ -231,6 +232,8 @@ def read_data_page(
     engine=None,
     image=None,
     today: date | None = None,
+    *,
+    mrz_birth: date | None = None,
 ) -> DataPage:
     out: dict[FieldId, FieldValue] = {}
     page = DataPage(out)
@@ -257,7 +260,11 @@ def read_data_page(
         page.doc_number = norm_doc_number(num_line.text) or None
 
     # --- issue date (cross-checked against MRZ expiry)
-    issue_line = value("issue")
+    # Content fallbacks only when the MRZ was read (it anchors which document this is).
+    fallback = mrz_expiry is not None
+    issue_line = value("issue") or (
+        _issue_by_content(lines, mrz_birth, mrz_expiry, today) if fallback else None
+    )
     if issue_line is not None:
         issued = parse_passport_date(issue_line.text, "issue", today, mrz_expiry)
         if issued is None:
@@ -272,10 +279,12 @@ def read_data_page(
             out[FieldId.ISSUE_DATE] = FieldValue(format_date(issued), conf, Source.DATA_PAGE)
 
     # --- authority code (4 digits)
-    auth_line = value("authority")
+    auth_line = value("authority") or (_authority_by_content(lines) if fallback else None)
     if auth_line is not None:
         code = norm_authority(_digits_if_four(auth_line.text))
-        if code and auth_line.confidence >= _OCR_CONF_MIN:
+        # No check digit protects this number, so demand a very confident reading: on badly
+        # damaged photos digits like 9/8 or 4/2 get misread at 0.7-0.9 confidence (measured).
+        if code and auth_line.confidence >= _AUTHORITY_CONF_MIN:
             out[FieldId.AUTHORITY] = FieldValue(code, Confidence.HIGH, Source.DATA_PAGE)
         else:
             out[FieldId.AUTHORITY] = FieldValue(
@@ -283,9 +292,9 @@ def read_data_page(
             )
 
     # --- place of birth (usually region/city + country code, Cyrillic)
-    place_line = value("place")
+    place_line = value("place") or (_place_by_content(lines) if fallback else None)
     if place_line is not None:
-        cyr, country = _split_bilingual(place_line.text)
+        cyr, country = _split_bilingual(_restore_place_slash(place_line.text))
         text = norm_cyrillic_place(cyr)
         code = re.sub(r"[^A-Z]", "", country.upper())
         if len(code) == 3:
@@ -299,6 +308,76 @@ def _same_latin(a: str | None, b: str | None) -> bool:
     """Latin names equal ignoring separators (MRZ shows hyphens as spaces)."""
     norm = lambda x: re.sub(r"[\s<\-]+", " ", (x or "").upper()).strip()  # noqa: E731
     return bool(norm(a)) and norm(a) == norm(b)
+
+
+# ------------------------------------------------------------------ content-based fallbacks
+# Used only when a field's printed label was not found (small italic labels are the first
+# thing to vanish on poor photos). Each accepts a line only if EXACTLY ONE line fits.
+
+
+def _not_mrz(line) -> bool:
+    from .mrz import is_mrz_candidate
+
+    return not is_mrz_candidate(line.text)
+
+
+def _issue_by_content(lines, birth: date | None, expiry: date | None, today):
+    """The data page prints exactly three dates; birth and expiry are known from the MRZ."""
+    if birth is None or expiry is None:
+        return None
+    candidates = []
+    for ln in filter(_not_mrz, lines):
+        if parse_passport_date(ln.text, "birth", today) == birth:
+            continue
+        if parse_passport_date(ln.text, "expiry", today) == expiry:
+            continue
+        if parse_passport_date(ln.text, "issue", today, expiry) is not None:
+            candidates.append(ln)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _authority_by_content(lines):
+    """The only standalone 4-digit number on the page (dates use 2-digit years, the record
+    number has 13 digits, the passport number contains letters)."""
+    candidates = [
+        ln for ln in filter(_not_mrz, lines)
+        if re.fullmatch(r"\d{4}", re.sub(r"\s", "", _digits_if_four(ln.text)))
+    ]  # fmt: skip
+    return candidates[0] if len(candidates) == 1 else None
+
+
+_PLACE_TAIL = re.compile(r"/\s*[A-ZА-Я]{3}\s*$")
+
+
+def _place_by_content(lines):
+    """The only Cyrillic line ending in a 3-letter country code ("М. ЧЕРКАСИ/UKR")."""
+    candidates = [
+        ln for ln in filter(_not_mrz, lines)
+        if _PLACE_TAIL.search(_restore_place_slash(ln.text).upper())
+        and re.search(r"[А-ЯІЇЄҐа-яіїєґ]", ln.text)
+    ]  # fmt: skip
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _restore_place_slash(text: str) -> str:
+    """'М. ПРИМОРСЬКУК' (slash lost, UKR read as УК) -> 'М. ПРИМОРСЬК/UKR'."""
+    if "/" in text:
+        return text
+    t = text.strip()
+    m = re.match(r"^(.*[А-ЯІЇЄҐ'.])\s*(UKR|УКР|YKR|УКR|UКR)$", t)
+    if m:
+        return f"{m.group(1)}/UKR"
+    # Two-letter remnant ("UKR" read as "УК"): only if what remains is a known place and the
+    # whole string is not (a real name could end in "УК").
+    m = re.match(r"^(.*[А-ЯІЇЄҐ'.])\s*(УК|UK|УK|UК)$", t)
+    if m:
+        from .places import lookup_cyrillic, parse_passport_place
+
+        head, whole = parse_passport_place(m.group(1)), parse_passport_place(t)
+        if (head.settlement and lookup_cyrillic(head.settlement)[1]
+                and not (whole.settlement and lookup_cyrillic(whole.settlement)[1])):  # fmt: skip
+            return f"{m.group(1)}/UKR"
+    return text
 
 
 def _native_name(cyr_s: str, cyr_g: str, lat_s: str | None, lat_g: str | None) -> FieldValue:

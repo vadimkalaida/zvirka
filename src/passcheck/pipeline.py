@@ -19,11 +19,12 @@ def run_check(
     ds160_images: Sequence[np.ndarray] = (),
     ds160_text: str | None = None,
     today: date | None = None,
+    deep: bool = False,
 ) -> CheckResult:
     ds = Ds160Record()
     for img in ds160_images:
         ds.merge(extract_from_ocr(engine.read(img)))
     if ds160_text and ds160_text.strip():
         ds.merge(extract_from_text(ds160_text))
-    passport = read_passport(engine, passport_image, today)
+    passport = read_passport(engine, passport_image, today, deep=deep)
     return compare(ds, passport)

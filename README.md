@@ -26,6 +26,9 @@ shows mismatches. No network access, ever.*
    - ⚠️ **Перевірте вручну** — програма не впевнена (погане фото, поле не читається тощо).
      Подивіться на паспорт самі. Програма ніколи не ставить ✅, якщо не впевнена.
 5. **«Новий клієнт»** — очищає все. Програма нічого не зберігає і не надсилає в інтернет.
+6. Якщо фото погане і багато полів ⚠️ — натисніть **«🔍 Ретельне сканування паспорта (довше)»**
+   під фото паспорта. Програма вирівняє сторінку, освітлить, збільшить і перечитає паспорт
+   кілька разів (до ~30 с). Правила ті самі: ✅ лише тоді, коли дані надійно підтверджені.
 
 Порада: фото паспорта — рівно, без відблисків, щоб було видно всю сторінку з фото і два рядки
 з символами `<<<` внизу.
@@ -118,3 +121,8 @@ uv run python scripts/synth_eval.py 96 --seed 99
 Result on 96 unseen passports (2026-11-30): **0 planted errors missed** (38/50 shown ❌, 12/50
 ⚠️), **0 false alarms**, 94% of correct fields confirmed ✅ automatically (rest ⚠️). Official
 specimens from 8 countries are covered by `tests/test_specimens.py`.
+
+Harsh real-world set (dim light, shadows, motion blur, passport on a desk at an angle,
+messenger compression, all combined) — `uv run python scripts/synth_eval.py 48 --seed 31 --harsh
+[--deep]`: normal check 85% ✅, «Ретельне сканування» (`--deep`) **91%** ✅; both with 0 missed
+errors and 0 false alarms.

@@ -217,10 +217,53 @@ def degrade(img: np.ndarray, kind: str, rng: random.Random) -> np.ndarray:
         return cv2.resize(img, (w * 6 // 10, h * 6 // 10), interpolation=cv2.INTER_AREA)
     if kind == "combo":
         return degrade(degrade(degrade(img, "tilt", rng), "blur", rng), "jpeg", rng)
+    # ---- harsh set (real-world phone photos)
+    if kind == "dark":  # dim room: dark, low contrast, sensor noise
+        out = img.astype(np.float32) * 0.42 + 18
+        out += np.random.default_rng(rng.randrange(10**6)).normal(0, 7, img.shape)
+        return np.clip(out, 0, 255).astype(np.uint8)
+    if kind == "shadow":  # hand/phone shadow across part of the page
+        yy, xx = np.mgrid[0:h, 0:w]
+        ang = rng.uniform(0, np.pi)
+        t = np.cos(ang) * xx / w + np.sin(ang) * yy / h
+        t = (t - t.min()) / (t.max() - t.min())
+        mask = 0.38 + 0.62 * np.clip((t - 0.35) * 3, 0, 1)
+        return np.clip(img.astype(np.float32) * mask[..., None], 0, 255).astype(np.uint8)
+    if kind == "motion":  # shaky hands
+        k = np.zeros((9, 9), np.float32)
+        k[4, :] = 1 / 9
+        m = cv2.getRotationMatrix2D((4, 4), rng.uniform(-30, 30), 1)
+        k = cv2.warpAffine(k, m, (9, 9))
+        return cv2.filter2D(img, -1, k / k.sum())
+    if kind == "desk":  # passport lying on a desk, shot at an angle, page fills ~55%
+        canvas_w, canvas_h = int(w * 1.7), int(h * 1.9)
+        bg = np.full((canvas_h, canvas_w, 3), (60, 95, 135), np.uint8)  # wooden-ish brown (BGR)
+        noise = np.random.default_rng(rng.randrange(10**6)).normal(0, 12, bg.shape)
+        bg = np.clip(bg + noise, 0, 255).astype(np.uint8)
+        x0, y0 = int(canvas_w * 0.2), int(canvas_h * 0.24)
+        j = 0.06
+        src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+        dst = np.float32([[x0 + w * rng.uniform(0, j), y0 + h * rng.uniform(0, j)],
+                          [x0 + w * (1 - rng.uniform(0, j)), y0 + h * rng.uniform(0, j)],
+                          [x0 + w * (1 - rng.uniform(0, j)), y0 + h * (1 - rng.uniform(0, j))],
+                          [x0 + w * rng.uniform(0, j),
+                           y0 + h * (1 - rng.uniform(0, j))]])  # fmt: skip
+        m = cv2.getPerspectiveTransform(src, dst)
+        page = cv2.warpPerspective(img, m, (canvas_w, canvas_h))
+        mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), m, (canvas_w, canvas_h))
+        out = np.where(mask[..., None] > 0, page, bg)
+        out = cv2.resize(out, (1600, int(1600 * canvas_h / canvas_w)), interpolation=cv2.INTER_AREA)
+        return degrade(out, "jpeg", rng)
+    if kind == "messenger":  # forwarded through a messenger: tiny and heavily compressed
+        small = cv2.resize(img, (w * 45 // 100, h * 45 // 100), interpolation=cv2.INTER_AREA)
+        return cv2.imdecode(cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 30])[1], 1)
+    if kind == "hard":  # everything at once
+        return degrade(degrade(degrade(img, "dark", rng), "motion", rng), "desk", rng)
     raise ValueError(kind)
 
 
 DEGRADATIONS = ["clean", "blur", "jpeg", "tilt", "glare", "perspective", "small", "combo"]
+HARSH = ["dark", "shadow", "motion", "desk", "messenger", "hard"]
 
 
 # ------------------------------------------------------------------ DS-160 + planted errors
@@ -298,7 +341,10 @@ def main() -> int:
     ap.add_argument("n", nargs="?", type=int, default=40)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--save", type=Path, help="save generated passports + failures here")
+    ap.add_argument("--harsh", action="store_true", help="use the harsh real-world photo set")
+    ap.add_argument("--deep", action="store_true", help="use «Ретельне сканування» (deep mode)")
     args = ap.parse_args()
+    degr_set = HARSH if args.harsh else DEGRADATIONS
 
     rng = random.Random(args.seed)
     engine = OcrEngine()
@@ -317,14 +363,14 @@ def main() -> int:
 
     for i in range(args.n):
         p = make_person(rng, cities)
-        kind_d = DEGRADATIONS[i % len(DEGRADATIONS)]
+        kind_d = degr_set[i % len(degr_set)]
         img = degrade(render(template, boxes, p), kind_d, rng)
         fields = ds160_fields(p)
         planted = rng.choice(list(PLANTABLE)) if rng.random() < 0.5 else None
         if planted:
             plant(fields, p, planted, rng, cities)
         text = "\n".join(f"{k}:\t{v}" for k, v in fields.items())
-        result = compare(extract_from_text(text), read_passport(engine, img))
+        result = compare(extract_from_text(text), read_passport(engine, img, deep=args.deep))
         planted_fid = PLANTABLE[planted][1] if planted else None
         if args.save:
             cv2.imwrite(str(args.save / f"{i:03d}_{kind_d}.jpg"), img)
@@ -366,7 +412,7 @@ def main() -> int:
             print(f"  {fid.value:16} {c[Status.MATCH]:4d} {c[Status.CHECK]:4d} "
                   f"{c[Status.MISMATCH]:4d}")  # fmt: skip
     print("\nper degradation: match / check / false alarm / unreadable")
-    for k in DEGRADATIONS:
+    for k in degr_set:
         c = per_degr.get(k, Counter())
         print(f"  {k:12} {c[Status.MATCH]:4d} {c[Status.CHECK]:4d} {c[Status.MISMATCH]:4d} "
               f"{c['unreadable']:4d}")  # fmt: skip

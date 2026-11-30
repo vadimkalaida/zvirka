@@ -130,3 +130,17 @@ def test_app_icon_is_bundled_and_loads():
 
     assert icon_path().is_file()
     assert not QIcon(str(icon_path())).isNull()
+
+
+def test_deep_scan_button_runs_deep_check(window, qtbot, fixture_image):
+    assert not window.deep_btn.isEnabled()
+    window.pp_zone.add_image(fixture_image("ua_passport_specimen_web.png"))
+    window.ds_zone.add_image(fixture_image("ds160_specimen_personal.png"))
+    window.ds_zone.add_image(fixture_image("ds160_specimen_passport.png"))
+    assert window.deep_btn.isEnabled()
+    window.deep_btn.click()
+    assert window.deep_btn.text() == S.DEEP_SCAN_RUNNING
+    assert not window.check_btn.isEnabled()
+    qtbot.waitUntil(lambda: window._worker is None, timeout=120000)
+    assert window.results.table.rowCount() == 12
+    assert window.deep_btn.text() == S.DEEP_SCAN_BUTTON

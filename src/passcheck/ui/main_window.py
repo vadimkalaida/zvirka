@@ -39,6 +39,9 @@ QPushButton#CheckButton { font-size: 17px; font-weight: 700; padding: 10px 28px;
     background: #2f6fdf; color: white; border-radius: 8px; }
 QPushButton#CheckButton:disabled { background: #b8c4d8; }
 QPushButton#NewClientButton { font-size: 15px; padding: 10px 18px; }
+QPushButton#DeepScanButton { font-size: 14px; padding: 8px 14px; color: #1f4aa0;
+    border: 1px solid #9db5e6; border-radius: 7px; background: #f2f6fd; }
+QPushButton#DeepScanButton:disabled { color: #9aa4b2; border-color: #d5dbe5; }
 QLabel#OfflineNote { color: #5b6573; font-size: 12px; }
 """
 
@@ -50,6 +53,7 @@ class MainWindow(QMainWindow):
         self.resize(1320, 900)
         self.engine = engine
         self._worker: CheckWorker | None = None
+        self._running_deep = False
         self._loader: EngineLoader | None = None
 
         # --- DS-160 zone (screenshots tab + pasted text tab)
@@ -64,8 +68,14 @@ class MainWindow(QMainWindow):
 
         # --- passport zone (single image)
         self.pp_zone = ImageZone(S.PASSPORT_ZONE_HINT, multi=False, thumb_size=QSize(460, 300))
+        self.deep_btn = QPushButton(S.DEEP_SCAN_BUTTON)
+        self.deep_btn.setObjectName("DeepScanButton")
+        self.deep_btn.setToolTip(S.DEEP_SCAN_TOOLTIP)
+        self.deep_btn.clicked.connect(lambda: self.run_check(deep=True))
         pp_box = QGroupBox(S.PASSPORT_ZONE_TITLE)
-        QVBoxLayout(pp_box).addWidget(self.pp_zone)
+        pp_layout = QVBoxLayout(pp_box)
+        pp_layout.addWidget(self.pp_zone, 1)
+        pp_layout.addWidget(self.deep_btn)
 
         inputs = QSplitter(Qt.Orientation.Horizontal)
         inputs.addWidget(ds_box)
@@ -155,18 +165,28 @@ class MainWindow(QMainWindow):
         running = self._worker is not None
         if self.engine is None:
             self.check_btn.setText(S.CHECK_BUTTON_LOADING)
-        elif running:
+        elif running and not self._running_deep:
             self.check_btn.setText(S.CHECK_BUTTON_RUNNING)
         else:
             self.check_btn.setText(S.CHECK_BUTTON)
-        self.check_btn.setEnabled(self.engine is not None and not running and self._has_inputs())
+        ready = self.engine is not None and not running and self._has_inputs()
+        self.check_btn.setEnabled(ready)
+        self.deep_btn.setEnabled(ready)
+        self.deep_btn.setText(
+            S.DEEP_SCAN_RUNNING if running and self._running_deep else S.DEEP_SCAN_BUTTON
+        )
 
-    def run_check(self) -> None:
+    def run_check(self, deep: bool = False) -> None:
         if not self.check_btn.isEnabled():
             return
         self.results.clear()
+        self._running_deep = deep
         self._worker = CheckWorker(
-            self.engine, self.pp_zone.images[0], self.ds_zone.images, self.ds_text.toPlainText()
+            self.engine,
+            self.pp_zone.images[0],
+            self.ds_zone.images,
+            self.ds_text.toPlainText(),
+            deep=deep,
         )
         self._worker.finished_ok.connect(self._show_result)
         self._worker.failed.connect(self._check_failed)

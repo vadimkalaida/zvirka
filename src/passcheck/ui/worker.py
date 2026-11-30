@@ -27,16 +27,17 @@ class CheckWorker(QThread):
     finished_ok = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, engine, passport, ds_images, ds_text, parent=None):
+    def __init__(self, engine, passport, ds_images, ds_text, deep=False, parent=None):
         super().__init__(parent)
         self._args = (engine, passport, list(ds_images), ds_text)
+        self._deep = deep
 
     def run(self) -> None:
         from ..pipeline import run_check
 
         engine, passport, ds_images, ds_text = self._args
         try:
-            self.finished_ok.emit(run_check(engine, passport, ds_images, ds_text))
+            self.finished_ok.emit(run_check(engine, passport, ds_images, ds_text, deep=self._deep))
         except Exception as exc:
             # Log only the exception type: messages could contain client data (R17).
             log.warning("check failed: %s", type(exc).__name__)
