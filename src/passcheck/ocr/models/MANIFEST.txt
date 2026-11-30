@@ -1,0 +1,14 @@
+# Bundled OCR models (official PaddlePaddle ONNX exports, downloaded 2026-11-30)
+# dict.txt extracted from each inference.yml PostProcess.character_dict
+a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d  det/inference.onnx
+98069072e1b6b37d727fd9d9f11725faa46d6ea0de012f2ed26caea011c37699  det/inference.yml
+3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb  rec_eslav/dict.txt
+b3018ef2b09a0250b6e0c8e871c927098363e5fd4df890cc68e8358eb0aaf1bd  rec_eslav/inference.onnx
+025039bac23eb4a308efcefa4d58eab3af440767815c6ba6938468bf6353ee5a  rec_eslav/inference.yml
+e025a66d31f327ba0c232e03f407ae8d105e1e709e7ccb3f408aa778c24e70d6  rec_en/dict.txt
+b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f  rec_en/inference.onnx
+27e91d0582f40168aa218303c76e184bc78fa7a5d105aad0cfbad8458b441067  rec_en/inference.yml
+
+det       https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx
+rec_eslav https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx
+rec_en    https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx
