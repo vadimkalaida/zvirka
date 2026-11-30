@@ -165,8 +165,13 @@ def _names(fid, dv, pv: FieldValue, pp: PassportRecord, shown_pp) -> FieldResult
 
 
 def _native_name(fid, dv, pv: FieldValue, pp: PassportRecord, shown_pp) -> FieldResult:
-    """Identical -> MATCH. Different: our reading is MRZ-consistent -> MISMATCH, else CHECK."""
-    d, p = norm_cyrillic_name(dv), norm_cyrillic_name(pv.text)
+    """Identical -> MATCH. Different: our reading is MRZ-consistent -> MISMATCH, else CHECK.
+
+    Apostrophes are ignored: OCR often drops them (МАР'ЯНА -> МАРЯНА) and they are not letters
+    (the MRZ and the official transliteration drop them too).
+    """
+    d = norm_cyrillic_name(dv).replace("'", "")
+    p = norm_cyrillic_name(pv.text).replace("'", "")
     if not d:
         return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.UNPARSEABLE_DS160)
     return _decide(fid, dv, shown_pp, d == p, pv.confidence)

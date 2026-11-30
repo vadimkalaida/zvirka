@@ -119,6 +119,27 @@ def test_rotated_specimen_found_by_rotation_search(engine, fixture_image, degree
     _expect_specimen(read_passport(engine, img, TODAY))
 
 
+@pytest.mark.parametrize("width", [1100, 900, 700, 550])
+def test_lower_resolution_specimen_still_finds_cyrillic_name(engine, fixture_image, width):
+    """Regression: at lower resolution the italic English label 'Surname' reads as 'Sигпате';
+    the Ukrainian half of the label ('Прізвище') must still locate the name."""
+    img = fixture_image("ua_passport_specimen.jpg")
+    img = cv2.resize(img, (width, int(width * img.shape[0] / img.shape[1])),
+                     interpolation=cv2.INTER_AREA)  # fmt: skip
+    record = read_passport(engine, img, TODAY)
+    native = record.fields[FieldId.NATIVE_NAME]
+    assert native.text.replace("'", "") == "ТКАЧЕНКО МАРЯНА"
+    assert native.confidence is Confidence.HIGH
+    assert record.fields[FieldId.ISSUE_DATE].text == "25.09.2013"
+
+
+def test_label_found_by_ukrainian_half_when_english_half_garbled():
+    lines = ua_lines()
+    lines[6] = _l("Призвище/Sигпате", 420, 180)  # real OCR output at 900 px width
+    page = read_data_page(lines, "IVANENKO", "OLENA", None, today=TODAY)
+    assert page.fields[FieldId.NATIVE_NAME].text == "ІВАНЕНКО ОЛЕНА"
+
+
 def test_foreign_id_card_mrz_only(engine, fixture_image):  # covers AE4
     record = read_passport(engine, fixture_image("pol_id_card_synthetic.png"), TODAY)
     assert record.doc_format == "TD1" and record.issuing_state == "POL"

@@ -40,13 +40,35 @@ ANCHORS = {
     "number": "passport no",
 }
 
-# Lower-case Cyrillic glyphs that look like Latin ones in the italic English label text.
-_LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁ", "aeopcyxknitmrijd")
+# Ukrainian half of each bilingual label: a second, independent way to find it. At lower
+# resolutions the italic English half is often misread (e.g. "Surname" -> "Sигпате").
+UA_ANCHORS = {
+    "surname": "прізвище",
+    "given": "ім'я",
+    "birth": "дата народження",
+    "sex": "стать",
+    "place": "місце народження",
+    "issue": "дата видачі",
+    "authority": "орган, що видав",
+    "expiry": "дата закінчення",
+    "number": "номер паспорта",
+}
+
+# Lower-case Cyrillic glyphs that look like Latin ones in the italic English label text
+# (italic и ~ u, г ~ r, п ~ n).
+_LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁи", "aeopcyxknitmrijdu")
+_UA_FOLD = str.maketrans({"і": "и", "ї": "и", "’": "'", "ʼ": "'", "`": "'"})
 _OCR_CONF_MIN = 0.8
+_ANCHOR_MIN_SCORE = 88
 
 
 def _label_fold(s: str) -> str:
     return re.sub(r"\s+", " ", s.lower().translate(_LABEL_FOLD))
+
+
+def _ua_fold(s: str) -> str:
+    """Ukrainian label comparison form: lower case, і/ї/и unified (OCR swaps them)."""
+    return re.sub(r"\s+", " ", s.lower().translate(_UA_FOLD))
 
 
 @dataclass
@@ -55,42 +77,64 @@ class _Anchor:
     x: float  # estimated x where the anchor label starts
 
 
+def _score(target: str, text: str) -> float:
+    if len(text) < len(target) - 1:
+        return 0.0  # partial_ratio would match a 1-letter fragment inside the label at 100%
+    if target in text:
+        return 100.0
+    return fuzz.partial_ratio(target, text)
+
+
 def find_anchor(lines, key: str) -> _Anchor | None:
-    target = ANCHORS[key]
+    """Find a label by its English OR its Ukrainian half (whichever reads better)."""
+    en_target, ua_target = ANCHORS[key], _ua_fold(UA_ANCHORS[key])
     best = None
     for ln in lines:
-        folded = _label_fold(ln.text)
-        if len(folded) < len(target) - 1:
-            continue  # partial_ratio would match a 1-letter fragment inside the label at 100%
-        if target not in folded and fuzz.partial_ratio(target, folded) < 88:
+        en_text, ua_text = _label_fold(ln.text), _ua_fold(ln.text)
+        en_score, ua_score = _score(en_target, en_text), _score(ua_target, ua_text)
+        score = max(en_score, ua_score)
+        if score < _ANCHOR_MIN_SCORE:
             continue
-        if key == "birth" and "place" in folded and "date" not in folded:
-            continue
-        if key == "sex" and ("birth" in folded and "/" in folded and "sex" not in folded):
-            continue
-        x = _anchor_x(ln, folded, target)
-        score = fuzz.partial_ratio(target, folded)
+        if (
+            key == "birth"
+            and ("place" in en_text or "місце" in ua_text)
+            and not ("date" in en_text or "дата" in ua_text)
+        ):
+            continue  # "Місце народження/Place of birth" is not the birth DATE
+        if en_score >= ua_score:
+            x = _anchor_x(ln, en_text, en_target)
+        else:
+            x = _anchor_x(ln, ua_text, ua_target, ukrainian=True)
         if best is None or score > best[0]:
             best = (score, _Anchor(ln, x))
     return best[1] if best else None
 
 
-def _anchor_x(line, folded: str, target: str) -> float:
+def _anchor_x(line, text: str, target: str, ukrainian: bool = False) -> float:
     """x where the bilingual label holding `target` starts.
 
     Usually one label per OCR line -> the line's x0. When OCR merged two labels into one line
-    ("Код держави/Country code Номер паспорта/Passport No."), estimate proportionally: the
-    Ukrainian half precedes the English anchor by roughly the anchor's own length.
+    ("Код держави/Country code Номер паспорта/Passport No."), estimate proportionally. A
+    Ukrainian target IS the label start; an English one is preceded by its Ukrainian half,
+    roughly the anchor's own length.
     """
-    labels_in_line = folded.count("/")
-    if labels_in_line <= 1:
+    if text.count("/") <= 1:
         return line.x0
-    pos = folded.find(target)
+    pos = text.find(target)
     if pos < 0:
-        aligned = fuzz.partial_ratio_alignment(target, folded)
+        aligned = fuzz.partial_ratio_alignment(target, text)
         pos = aligned.dest_start if aligned else 0
-    start = max(0, pos - len(target) - 2)
-    return line.x0 + (line.x1 - line.x0) * start / max(1, len(folded))
+    start = pos if ukrainian else max(0, pos - len(target) - 2)
+    return line.x0 + (line.x1 - line.x0) * start / max(1, len(text))
+
+
+def _is_label_line(text: str) -> bool:
+    if "/" not in text:
+        return False
+    en, ua = _label_fold(text), _ua_fold(text)
+    return any(t in en for t in ANCHORS.values()) or any(
+        _ua_fold(t) in ua for t in UA_ANCHORS.values()
+    )
 
 
 def value_below(lines, anchor: _Anchor):
@@ -107,9 +151,7 @@ def value_below(lines, anchor: _Anchor):
         dx = abs(ln.x0 - anchor.x)
         if dx > 2.5 * h:
             continue
-        if _label_fold(ln.text).count("/") and any(
-            t in _label_fold(ln.text) for t in ANCHORS.values()
-        ):
+        if _is_label_line(ln.text):
             continue  # another label line, not a value
         key = (dy + dx * 0.5, dx)
         if best is None or key < best[0]:

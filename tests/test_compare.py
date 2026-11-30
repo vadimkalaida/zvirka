@@ -139,6 +139,12 @@ def test_native_name_homoglyphs_and_apostrophes_match():
     assert row(res, FieldId.NATIVE_NAME).status is Status.MATCH
 
 
+def test_native_name_apostrophe_dropped_by_ocr_still_matches():
+    pp = ua_passport(**{FieldId.NATIVE_NAME: fv("ТКАЧЕНКО МАРЯНА", source=Source.DATA_PAGE)})
+    res = compare(ds160(**{FieldId.NATIVE_NAME: "ТКАЧЕНКО МАР'ЯНА"}), pp)
+    assert row(res, FieldId.NATIVE_NAME).status is Status.MATCH
+
+
 def test_sex_and_country_formats_match():
     res = compare(ds160(), ua_passport())
     assert row(res, FieldId.SEX).status is Status.MATCH
