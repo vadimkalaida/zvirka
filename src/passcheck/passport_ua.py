@@ -19,6 +19,7 @@ from rapidfuzz import fuzz
 from .imaging import crop_box
 from .models import Confidence, FieldId, FieldValue, Source
 from .normalize import (
+    correct_cyrillic_by_latin,
     format_date,
     norm_authority,
     norm_cyrillic_name,
@@ -57,7 +58,8 @@ UA_ANCHORS = {
 # Lower-case Cyrillic glyphs that look like Latin ones in the italic English label text
 # (italic и ~ u, г ~ r, п ~ n).
 _LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁи", "aeopcyxknitmrijdu")
-_UA_FOLD = str.maketrans({"і": "и", "ї": "и", "’": "'", "ʼ": "'", "`": "'"})
+# OCR swaps і/и/ї and щ/ш freely; no two labels differ only by these.
+_UA_FOLD = str.maketrans({"і": "и", "ї": "и", "щ": "ш", "’": "'", "ʼ": "'", "`": "'"})
 _OCR_CONF_MIN = 0.8
 _ANCHOR_MIN_SCORE = 88
 
@@ -161,12 +163,23 @@ def value_below(lines, anchor: _Anchor):
     """Nearest OCR line directly below the anchor, starting near the anchor's x."""
     a = anchor.line
     h = a.height
+    # Never read past the next label in this column: if this field's own value line was not
+    # detected, return nothing rather than the NEXT field's value (shifted-row error).
+    limit = min(
+        (ln.y0 for ln in lines
+         if ln is not a and ln.y0 > a.y1 - 0.3 * h and abs(ln.x0 - anchor.x) <= 2.5 * h
+         and _is_label_line(ln.text)),
+        default=float("inf"),
+    )  # fmt: skip
     best = None
     for ln in lines:
-        if ln is a:
+        if ln is a or ln.cy >= limit:
             continue
-        dy = ln.y0 - a.y1
-        if not (-0.4 * h <= dy <= 2.2 * h):
+        # Centre-based (robust to tilt, where boxes grow taller and overlap their label).
+        if ln.cy <= a.cy + 0.45 * h:
+            continue
+        dy = max(0.0, ln.y0 - a.y1)
+        if dy > 2.2 * h:
             continue
         dx = abs(ln.x0 - anchor.x)
         if dx > 2.5 * h:
@@ -204,6 +217,10 @@ class DataPage:
     latin_surname: str | None = None
     latin_given: str | None = None
     doc_number: str | None = None
+    cyr_surname: str | None = None  # raw Cyrillic halves as read (before any correction)
+    cyr_given: str | None = None
+    sur_line: object = None
+    giv_line: object = None
 
 
 def read_data_page(
@@ -223,21 +240,15 @@ def read_data_page(
         return value_below(lines, anchor) if anchor else None
 
     # --- names (Cyrillic for the DS-160 native-name field; Latin as a second sighting)
-    sur_line, giv_line = value("surname"), value("given")
-    if sur_line is not None:
-        cyr_s, lat_s = _split_bilingual(sur_line.text)
-        page.latin_surname = norm_latin_name(lat_s) or None
-    if giv_line is not None:
-        cyr_g, lat_g = _split_bilingual(giv_line.text)
-        page.latin_given = norm_latin_name(lat_g) or None
-    if sur_line is not None and giv_line is not None:
-        native = _native_name(cyr_s, cyr_g, mrz_surname, mrz_given)
-        if native.confidence is not Confidence.HIGH:
-            alt_s = _reread_cyrillic(engine, image, sur_line) or cyr_s
-            alt_g = _reread_cyrillic(engine, image, giv_line) or cyr_g
-            alt = _native_name(alt_s, alt_g, mrz_surname, mrz_given)
-            if alt.confidence is Confidence.HIGH:
-                native = alt
+    page.sur_line, page.giv_line = value("surname"), value("given")
+    if page.sur_line is not None:
+        cyr_s, lat_s = _split_bilingual(page.sur_line.text)
+        page.cyr_surname, page.latin_surname = cyr_s, norm_latin_name(lat_s) or None
+    if page.giv_line is not None:
+        cyr_g, lat_g = _split_bilingual(page.giv_line.text)
+        page.cyr_given, page.latin_given = cyr_g, norm_latin_name(lat_g) or None
+    native = resolve_native_name(page, mrz_surname, mrz_given, engine, image)
+    if native is not None:
         out[FieldId.NATIVE_NAME] = native
 
     # --- passport number printed top-right (second sighting for the MRZ number)
@@ -284,15 +295,43 @@ def read_data_page(
     return page
 
 
-def _native_name(cyr_s: str, cyr_g: str, mrz_s: str | None, mrz_g: str | None) -> FieldValue:
+def _same_latin(a: str | None, b: str | None) -> bool:
+    """Latin names equal ignoring separators (MRZ shows hyphens as spaces)."""
+    norm = lambda x: re.sub(r"[\s<\-]+", " ", (x or "").upper()).strip()  # noqa: E731
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def _native_name(cyr_s: str, cyr_g: str, lat_s: str | None, lat_g: str | None) -> FieldValue:
     s, g = norm_cyrillic_name(cyr_s), norm_cyrillic_name(cyr_g)
     display = f"{s} {g}".strip()
-    consistent = (
-        bool(mrz_s and mrz_g)
-        and transliterate_ua(s) == (mrz_s or "").replace("<", " ").strip()
-        and transliterate_ua(g) == (mrz_g or "").strip()
-    )
+    consistent = _same_latin(transliterate_ua(s), lat_s) and _same_latin(transliterate_ua(g), lat_g)
     return FieldValue(display, Confidence.HIGH if consistent else Confidence.LOW, Source.DATA_PAGE)
+
+
+def resolve_native_name(page: DataPage, lat_s, lat_g, engine=None, image=None):
+    """Cyrillic full name, verified against the trusted Latin name (official transliteration).
+
+    1. as read; 2. Cyrillic half re-read on its own; 3. look-alike correction guided by the
+    Latin name (only when exactly one candidate fits). Unverifiable -> LOW confidence.
+    """
+    if page.cyr_surname is None or page.cyr_given is None:
+        return None
+    native = _native_name(page.cyr_surname, page.cyr_given, lat_s, lat_g)
+    if native.confidence is Confidence.HIGH or not (lat_s and lat_g):
+        return native
+    alt_s = _reread_cyrillic(engine, image, page.sur_line) or page.cyr_surname
+    alt_g = _reread_cyrillic(engine, image, page.giv_line) or page.cyr_given
+    alt = _native_name(alt_s, alt_g, lat_s, lat_g)
+    if alt.confidence is Confidence.HIGH:
+        return alt
+    fixed = []
+    for candidates, latin in (((page.cyr_surname, alt_s), lat_s), ((page.cyr_given, alt_g), lat_g)):
+        fixes = {f for c in candidates if (f := correct_cyrillic_by_latin(c, latin))}
+        # Readings that differ only by an apostrophe (often dropped by OCR) are the same name.
+        if len({f.replace("'", "") for f in fixes}) != 1:
+            return native
+        fixed.append(max(fixes, key=lambda f: f.count("'")))
+    return FieldValue(" ".join(fixed), Confidence.HIGH, Source.DATA_PAGE)
 
 
 def _validity_ok(issued: date, expiry: date) -> bool:

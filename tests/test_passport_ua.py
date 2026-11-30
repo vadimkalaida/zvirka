@@ -156,3 +156,18 @@ def test_heavily_blurred_passport_unreadable_or_low(engine, fixture_image):  # c
     img = cv2.GaussianBlur(fixture_image("ua_passport_specimen.jpg"), (61, 61), 25)
     record = read_passport(engine, img, TODAY)
     assert all(v.confidence is not Confidence.HIGH for v in record.fields.values())
+
+
+def test_missing_value_line_never_takes_next_fields_value():
+    # Real eval case: surname value not detected -> must not return the given-name line.
+    lines = [ln for ln in ua_lines() if not ln.text.startswith("ІВАНЕНКО")]
+    page = read_data_page(lines, "IVANENKO", "OLENA", None, today=TODAY)
+    assert page.latin_surname is None
+    assert page.latin_given == "OLENA"
+
+
+def test_label_with_shch_misread_as_sh_is_found():
+    lines = ua_lines()
+    lines[6] = _l("Призвише/ Suтаme", 420, 180)  # real eval OCR output
+    page = read_data_page(lines, "IVANENKO", "OLENA", None, today=TODAY)
+    assert page.latin_surname == "IVANENKO"

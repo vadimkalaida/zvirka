@@ -205,3 +205,12 @@ def test_read_mrz_from_degraded_specimen(engine, fixture_image, variant):
 def test_read_mrz_none_on_blank(engine):
     blank = np.full((600, 900, 3), 255, np.uint8)
     assert read_mrz(engine, blank, [], TODAY) is None
+
+
+def test_passport_with_dropped_trailing_fillers_is_not_mistaken_for_td2():
+    # Real eval case: line 1 lost most '<' fillers (36 chars) on a tilted photo.
+    l1 = "P<UKRMARIANENKO<<NATALIIA<<<<<<<<<<<"
+    l2 = "XX000000<0UKR9108242F23092571234567890<<<<70"
+    r = parse_candidate([l1, l2], TODAY)
+    assert r.doc_format == "TD3" and r.all_valid
+    assert (r.surname, r.given_names) == ("MARIANENKO", "NATALIIA")

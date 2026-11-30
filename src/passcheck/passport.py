@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from rapidfuzz.distance import Levenshtein
+
 from .imaging import rotate
 from .models import Confidence, FieldId, FieldValue, PassportRecord, Source
 from .mrz import MrzReading, is_mrz_candidate, read_mrz, to_fields
-from .normalize import fold_to_latin
-from .passport_ua import has_ukrainian_labels, read_data_page
+from .normalize import fold_to_latin, to_mrz_name, transliterate_ua
+from .passport_ua import _same_latin, has_ukrainian_labels, read_data_page, resolve_native_name
 
 
 def read_passport(engine, image, today: date | None = None) -> PassportRecord:
@@ -29,15 +31,27 @@ def read_passport(engine, image, today: date | None = None) -> PassportRecord:
             if ukrainian
             else None
         )
-        names_confirmed = reading.recognizers_agree_on_names or _names_seen(
-            res.surname, res.given_names, page, page_text_tokens
-        )
+        if page is not None:
+            (surname, given), names_confirmed = _resolve_names_ua(res, page)
+        else:
+            surname, given = res.surname, res.given_names
+            names_confirmed = reading.recognizers_agree_on_names or _names_seen(
+                surname, given, page_text_tokens
+            )
         number_confirmed = reading.recognizers_agree_on_number or _number_seen(
             res.doc_number, page, page_text_tokens
         )
         record.fields.update(to_fields(res, names_confirmed, number_confirmed))
         if page is not None:
             record.ukrainian_data_page = True
+            if (surname, given) != (res.surname, res.given_names):
+                # Names taken from the data page (2-of-3 agreement): re-verify Cyrillic with them.
+                conf = Confidence.HIGH if names_confirmed else Confidence.LOW
+                record.fields[FieldId.SURNAME] = FieldValue(surname, conf, Source.DATA_PAGE)
+                record.fields[FieldId.GIVEN_NAMES] = FieldValue(given, conf, Source.DATA_PAGE)
+                native = resolve_native_name(page, surname, given, engine, img)
+                if native is not None:
+                    page.fields[FieldId.NATIVE_NAME] = native
             record.fields.update(page.fields)
         return record
 
@@ -116,11 +130,37 @@ def _page_tokens(lines) -> set[str]:
     return tokens
 
 
-def _names_seen(surname: str, given: str, page, tokens: set[str]) -> bool:
-    if page is not None and page.latin_surname == surname and page.latin_given == given:
-        return True
+def _names_seen(surname: str, given: str, tokens: set[str]) -> bool:
+    """Non-Ukrainian documents: every name word is also printed on the page.
+
+    An empty given name means the MRZ '<<' separator was probably misread (the given name
+    ended up inside the surname), so such a split is never confirmed this way."""
+    if not given:
+        return False
     words = [w for w in f"{surname} {given}".split() if w]
     return bool(words) and all(w in tokens for w in words)
+
+
+def _resolve_names_ua(res, page) -> tuple[tuple[str, str], bool]:
+    """Latin names for Ukrainian passports by 2-of-3 agreement between independent readings:
+    the MRZ, the printed Latin name, and the official transliteration of the printed Cyrillic.
+
+    Guards against a mangled MRZ separator ('<<' read as '<' or 'K<'), which would otherwise
+    shift the given name into the surname while both recognizers agree on the same mistake.
+    """
+    mrz = (res.surname, res.given_names)
+    viz = (page.latin_surname, page.latin_given)
+    if not all(viz):
+        return mrz, False
+    if _same_latin(mrz[0], viz[0]) and _same_latin(mrz[1], viz[1]):
+        return mrz, True
+    cyr_lat = (transliterate_ua(page.cyr_surname or ""), transliterate_ua(page.cyr_given or ""))
+    viz_form = f"{to_mrz_name(viz[0])}<<{to_mrz_name(viz[1])}"
+    mrz_field = res.lines[0][5:].rstrip("<") if res.doc_format == "TD3" else ""
+    mrz_close = Levenshtein.distance(mrz_field, viz_form, score_cutoff=3) <= 2
+    if mrz_close and _same_latin(cyr_lat[0], viz[0]) and _same_latin(cyr_lat[1], viz[1]):
+        return viz, True
+    return mrz, False
 
 
 def _number_seen(number: str, page, tokens: set[str]) -> bool:

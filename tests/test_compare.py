@@ -139,6 +139,13 @@ def test_native_name_homoglyphs_and_apostrophes_match():
     assert row(res, FieldId.NATIVE_NAME).status is Status.MATCH
 
 
+def test_native_name_difference_invisible_to_transliteration_is_check():
+    # Real eval false alarm: ЮРІЙ read as ЮРЇЙ; both transliterate to YURII.
+    pp = ua_passport(**{FieldId.NATIVE_NAME: fv("ЦИБУЛЬСЬКИЙ ЮРЇЙ", source=Source.DATA_PAGE)})
+    res = compare(ds160(**{FieldId.NATIVE_NAME: "ЦИБУЛЬСЬКИЙ ЮРІЙ"}), pp)
+    assert row(res, FieldId.NATIVE_NAME).status is Status.CHECK
+
+
 def test_native_name_apostrophe_dropped_by_ocr_still_matches():
     pp = ua_passport(**{FieldId.NATIVE_NAME: fv("ТКАЧЕНКО МАРЯНА", source=Source.DATA_PAGE)})
     res = compare(ds160(**{FieldId.NATIVE_NAME: "ТКАЧЕНКО МАР'ЯНА"}), pp)

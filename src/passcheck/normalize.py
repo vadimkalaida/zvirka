@@ -60,37 +60,39 @@ def parse_mrz_date(yymmdd: str, kind: str, today: date | None = None) -> date | 
     return _safe_date(resolve_two_digit_year(yy, kind, today), mm, dd)
 
 
-_PASSPORT_DATE = re.compile(r"(\d{1,2})\s*([^\d\s]{3,}(?:\s*/\s*[^\d\s]{3,})?)\s*(\d{2}|\d{4})\b")
-
-
 def parse_passport_date(
     text: str, kind: str, today: date | None = None, expiry: date | None = None
 ) -> date | None:
     """Data-page dates: `25 ВЕР/SEP 13`, `24 СЕР/AUG 91`, `25 BEP/SEP13`, `13 MAR 2026`.
 
-    Prefers the Latin month (after the slash); falls back to the Ukrainian abbreviation.
+    Positional, so OCR noise inside the month (`СІЧ` read as `CI4`) cannot shift the fields:
+    day = first number, month = the Latin abbreviation (else the Ukrainian one), year = last
+    number. Returns None unless all three are found.
     """
-    m = _PASSPORT_DATE.search(text or "")
-    if not m:
+    text = (text or "").strip()
+    # Year is always digits: repair O/О read in its place (`19 ЖОВ/ОСТ О0`).
+    text = text[:-4] + text[-4:].translate(str.maketrans("OoОо", "0000"))
+    day_m = re.match(r"\D{0,2}?(\d{1,2})(?!\d)", text)
+    year_m = re.search(r"(?<!\d)(\d{4}|\d{2})\D{0,2}$", text)
+    if not day_m or not year_m or year_m.start() <= day_m.end():
         return None
-    day = int(m.group(1))
-    month = _month_from_token(m.group(2))
+    month = _month_from_token(text[day_m.end() : year_m.start()])
     if month is None:
         return None
-    ytxt = m.group(3)
+    ytxt = year_m.group(1)
     year = int(ytxt) if len(ytxt) == 4 else resolve_two_digit_year(int(ytxt), kind, today, expiry)
-    return _safe_date(year, month, day)
+    return _safe_date(year, month, int(day_m.group(1)))
 
 
 def _month_from_token(token: str) -> int | None:
     parts = [p.strip() for p in token.split("/") if p.strip()]
     # Latin half first: the recognizer reads it more reliably than the Cyrillic half.
     for part in reversed(parts):
-        latin = fold_to_latin(part).upper()[:3]
+        latin = re.sub(r"[^A-Z]", "", fold_to_latin(part).upper())[:3]
         if latin in EN_MONTHS:
             return EN_MONTHS[latin]
     for part in parts:
-        cyr = fold_to_cyrillic(part).upper()[:3]
+        cyr = re.sub(r"[^А-ЯІЇЄҐ]", "", fold_to_cyrillic(part).upper())[:3]
         if cyr in UA_MONTHS:
             return UA_MONTHS[cyr]
     return None
@@ -120,7 +122,8 @@ _LAT_TO_CYR = {
 }  # fmt: skip
 _CYR_TO_LAT = {v: k for k, v in _LAT_TO_CYR.items()}
 # Cyrillic glyphs the recognizer emits that don't exist in Ukrainian, or digits inside words.
-_CYR_EXTRA = {"Ё": "Е", "Ы": "И", "Э": "Е", "Ъ": "Ь", "4": "Ч", "3": "З", "0": "О", "6": "Б"}
+_CYR_EXTRA = {"Ё": "Е", "Ы": "И", "Э": "Е", "Ъ": "Ь", "4": "Ч", "3": "З", "0": "О", "6": "Б",
+              "F": "Г"}  # fmt: skip
 
 
 def _unify_apostrophes(s: str) -> str:
@@ -229,3 +232,45 @@ def norm_doc_number(s: str) -> str:
 def norm_authority(s: str) -> str | None:
     digits = re.sub(r"\s", "", s or "")
     return digits if re.fullmatch(r"\d{4}", digits) else None
+
+
+# Cyrillic letters the recognizer confuses, restricted to pairs that the official
+# transliteration tells apart (so the MRZ Latin name can decide which one is right).
+_CYR_CONFUSIONS = {
+    "Є": "СЕ", "С": "Є", "Е": "Є", "Ю": "ІО", "І": "ЮИ", "О": "Ю", "И": "І", "Й": "И",
+    "Я": "А", "А": "Я", "Ш": "Щ", "Щ": "Ш", "Г": "ҐФ", "Ґ": "Г", "Ф": "Г",
+}  # fmt: skip
+
+
+def correct_cyrillic_by_latin(cyrillic: str, latin: str, max_edits: int = 2) -> str | None:
+    """Fix OCR confusions in a Cyrillic name using its (trusted) Latin form.
+
+    Tries up to `max_edits` substitutions from _CYR_CONFUSIONS; returns the corrected name only
+    if exactly ONE candidate transliterates to `latin`. Otherwise None (no guessing).
+    """
+    base = norm_cyrillic_name(cyrillic)
+    target = re.sub(r"[\s<\-]+", " ", latin.strip().upper())
+
+    def fits(cand: str) -> bool:
+        return transliterate_ua(cand).replace("-", " ") == target
+
+    if not base or not target:
+        return None
+    if fits(base):
+        return base
+    positions = [i for i, ch in enumerate(base) if ch in _CYR_CONFUSIONS]
+    found: set[str] = set()
+    frontier = {base}
+    for _ in range(max_edits):
+        nxt = set()
+        for cand in frontier:
+            for i in positions:
+                for repl in _CYR_CONFUSIONS.get(cand[i], ""):
+                    variant = cand[:i] + repl + cand[i + 1 :]
+                    if fits(variant):
+                        found.add(variant)
+                    nxt.add(variant)
+        if found:
+            break
+        frontier = nxt
+    return found.pop() if len(found) == 1 else None

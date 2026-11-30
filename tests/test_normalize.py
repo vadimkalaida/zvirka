@@ -147,3 +147,36 @@ def test_authority_requires_four_digits():
     assert norm_authority("21 24") == "2124"
     assert norm_authority("XXXX") is None
     assert norm_authority("212") is None
+
+
+# ----------------------------------------------------------------- found by synthetic eval
+
+
+def test_ocr_noise_inside_month_does_not_shift_day():
+    # "СІЧ" read as "CI4": the stray digit must not become the day.
+    assert parse_passport_date("22 CI4/JAN 23", "issue", TODAY) == date(2023, 1, 22)
+
+
+def test_letter_o_in_year_repaired():
+    assert parse_passport_date("19 ЖОВ/ОСТ О0", "birth", TODAY) == date(2000, 10, 19)
+
+
+@pytest.mark.parametrize(
+    "ocr,latin,expected",
+    [
+        ("СВГЕНІЯ", "YEVHENIIA", "ЄВГЕНІЯ"),
+        ("ІРІЙ", "YURII", "ЮРІЙ"),
+        ("ПИДДУБНИЙ", "PIDDUBNYI", "ПІДДУБНИЙ"),
+        ("МАР'АНЕНКО", "MARIANENKO", "МАР'ЯНЕНКО"),
+        ("ФОHЧАРУK", "HONCHARUK", "ГОНЧАРУК"),
+        ("МЙКОЛА", "MYKOLA", "МИКОЛА"),
+        ("3FYPCЬКИЙ", "ZGHURSKYI", "ЗГУРСЬКИЙ"),
+        ("ШЕРБАК", "SHCHERBAK", "ЩЕРБАК"),
+        ("КОВАЛЬ-ШЕВЧУК", "KOVAL SHEVCHUK", "КОВАЛЬ-ШЕВЧУК"),
+        ("ОПЕНА", "OLENA", None),  # Л->П is not a known safe confusion: no guess
+    ],
+)
+def test_cyrillic_correction_guided_by_latin(ocr, latin, expected):
+    from passcheck.normalize import correct_cyrillic_by_latin
+
+    assert correct_cyrillic_by_latin(ocr, latin) == expected

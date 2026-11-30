@@ -101,3 +101,18 @@ Decisions from the spike:
   in `src/passcheck/places.py`.
 - **Test passport specimen:** public domain, Wikimedia Commons
   ("Ukrainian biometric passport data page.jpg").
+
+## Accuracy evaluation (synthetic passports)
+
+`scripts/synth_eval.py` generates fictional Ukrainian passports on the public-domain specimen
+template (values re-printed, MRZ regenerated with valid check digits), damages them like phone
+photos (blur, JPEG, tilt, glare, perspective, low resolution, combinations), pairs each with a
+DS-160 — half with ONE planted error — and runs the real pipeline:
+
+```bash
+uv run python scripts/synth_eval.py 96 --seed 99
+```
+
+Result on 96 unseen passports (2026-11-30): **0 planted errors missed** (38/50 shown ❌, 12/50
+⚠️), **0 false alarms**, 94% of correct fields confirmed ✅ automatically (rest ⚠️). Official
+specimens from 8 countries are covered by `tests/test_specimens.py`.

@@ -37,6 +37,7 @@ from .normalize import (
     norm_sex,
     parse_ds160_date,
     to_mrz_name,
+    transliterate_ua,
 )
 from .places import PlaceOutcome, compare_places
 
@@ -174,6 +175,10 @@ def _native_name(fid, dv, pv: FieldValue, pp: PassportRecord, shown_pp) -> Field
     p = norm_cyrillic_name(pv.text).replace("'", "")
     if not d:
         return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.UNPARSEABLE_DS160)
+    if d != p and transliterate_ua(d) == transliterate_ua(p):
+        # The difference is invisible to transliteration (e.g. І/Ї mid-word, both "I"), so the
+        # MRZ cannot tell which reading is right: the user must look.
+        return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.UNREADABLE)
     return _decide(fid, dv, shown_pp, d == p, pv.confidence)
 
 

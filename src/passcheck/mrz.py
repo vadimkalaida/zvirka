@@ -105,9 +105,9 @@ def guess_format(lines: list[str]) -> str | None:
         return "TD1"
     if len(lines) == 2:
         avg = sum(len(x) for x in lines) / 2
-        if avg >= 40:
+        if avg >= 40 or max(len(x) for x in lines) >= 41:
             return "TD3"
-        if avg >= 33:
+        if avg >= 30:
             return "TD2"
     return None
 
@@ -297,10 +297,26 @@ def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
 
 
 def parse_candidate(lines: list[str], today: date | None = None) -> MrzResult | None:
+    """Parse 2- or 3-line MRZ text. For 2 lines, TD3 and TD2 are both tried and the parse with
+    more valid check digits wins (OCR often drops trailing '<' fillers, so line length alone
+    can make a passport look like a TD2 document)."""
     fmt = guess_format(lines)
     if fmt is None:
         return None
-    return parse_lines(lines, fmt, today)
+    if fmt == "TD1":
+        return parse_lines(lines, fmt, today)
+    options = [r for f in ("TD3", "TD2") if (r := parse_lines(lines, f, today)) is not None]
+    if not options:
+        return None
+    preferred = {"TD3": 0, "TD2": 1} if fmt == "TD3" else {"TD2": 0, "TD3": 1}
+    return max(
+        options,
+        key=lambda r: (
+            r.all_valid,
+            r.valid_count / max(1, len(r.checks)),
+            -preferred[r.doc_format],
+        ),
+    )
 
 
 # ------------------------------------------------------------------ image -> MRZ

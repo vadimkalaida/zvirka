@@ -112,10 +112,17 @@ def region_key_from_ukrainian(name: str) -> str | None:
         return "SEVASTOPOL_CITY"
     if up in ("ЧОРНОБИЛЬ", "ПРИП'ЯТЬ", "ПРИП’ЯТЬ"):  # exclusion zone: listed separately
         return "KYIV"
+    if up in ("АР КРИМ", "КРИМ", "АРК") or up.startswith("АР КРИМ"):
+        return "CRIMEA"
+    folded = _fold_i(up)  # OCR swaps І/И/Ї freely
     for r in REGIONS.values():
-        if up.startswith(r.adjective):
+        if folded.startswith(_fold_i(r.adjective)):
             return r.key
     return None
+
+
+def _fold_i(s: str) -> str:
+    return s.translate(str.maketrans("ИЇ", "ІІ"))
 
 
 @dataclass(frozen=True)
@@ -210,6 +217,9 @@ def parse_passport_place(text: str) -> PassportPlace:
         m = re.match(r"^(.+?)\s*ОБЛ(АСТЬ)?\.?$", part)
         if m:
             out.region = region_key_from_ukrainian(m.group(1))
+            continue
+        if region_key_from_ukrainian(part) == "CRIMEA":  # "АР КРИМ" has no "ОБЛ."
+            out.region = "CRIMEA"
             continue
         m = re.match(r"^(МІСТО|СЕЛИЩЕ|СЕЛО|СМТ|СЕЛ|М|С)\.?\s*(.+)$", part)
         if m:
