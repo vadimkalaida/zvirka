@@ -12,11 +12,18 @@ from passcheck.ui.main_window import MainWindow  # noqa: E402
 
 
 @pytest.fixture
-def window(qtbot, engine):
+def main(qtbot, engine):
     win = MainWindow(engine=engine)
     qtbot.addWidget(win)
     win.show()
     return win
+
+
+@pytest.fixture
+def window(main):
+    """The passport tool page (opened from the start screen)."""
+    main.show_passport()
+    return main.passport
 
 
 def _qimage(fixture_image, name):
@@ -144,3 +151,69 @@ def test_deep_scan_button_runs_deep_check(window, qtbot, fixture_image):
     qtbot.waitUntil(lambda: window._worker is None, timeout=120000)
     assert window.results.table.rowCount() == 12
     assert window.deep_btn.text() == S.DEEP_SCAN_BUTTON
+
+
+# ------------------------------------------------------------------ hub
+
+
+def test_app_opens_on_start_screen_and_navigates(main):
+    assert main.stack.currentWidget() is main.home
+    main.home.handwriting_tile.click()
+    assert main.stack.currentWidget() is main.handwriting
+    main.handwriting.back_requested.emit()
+    assert main.stack.currentWidget() is main.home
+    main.home.passport_tile.click()
+    assert main.stack.currentWidget() is main.passport
+
+
+def test_paste_goes_to_current_tool(main, fixture_image):
+    main.show_handwriting()
+    QGuiApplication.clipboard().setImage(_qimage(fixture_image, "pol_id_card_synthetic.png"))
+    main._paste()
+    assert len(main.handwriting.zone.images) == 1
+    assert main.passport.pp_zone.images == [] and main.passport.ds_zone.images == []
+
+
+# ------------------------------------------------------------------ handwriting tool
+
+
+@pytest.fixture
+def hw(main):
+    main.show_handwriting()
+    return main.handwriting
+
+
+def test_handwriting_run_fills_editor(hw, qtbot, fixture_image):
+    assert not hw.run_btn.isEnabled()
+    hw.zone.add_image(fixture_image("handwriting_sample.png"))
+    assert hw.run_btn.isEnabled()
+    hw.run()
+    qtbot.waitUntil(lambda: hw._worker is None, timeout=60000)
+    text = hw.editor.toPlainText()
+    assert "Прізвище" in text and "Шевченка" in text
+    assert hw.save_docx_btn.isEnabled()
+
+
+def test_handwriting_save_docx_and_txt(hw, qtbot, tmp_path, monkeypatch):
+    from docx import Document
+
+    hw.editor.setPlainText("Прізвище: Іваненко\nМісто: Львів\n\nДругий абзац")
+    target = tmp_path / "out"
+    monkeypatch.setattr(
+        "passcheck.ui.handwriting_page.QFileDialog.getSaveFileName",
+        lambda *a, **k: (str(target) + (".docx" if "docx" in a[2] else ".txt"), ""),
+    )
+    docx_path = hw.save("docx")
+    txt_path = hw.save("txt")
+    paras = [p.text for p in Document(docx_path).paragraphs]
+    assert paras == ["Прізвище: Іваненко\nМісто: Львів", "Другий абзац"]
+    assert open(txt_path, encoding="utf-8-sig").read().splitlines()[:2] == [
+        "Прізвище: Іваненко", "Місто: Львів"]  # fmt: skip
+
+
+def test_handwriting_clear(hw, fixture_image):
+    hw.zone.add_image(fixture_image("handwriting_sample.png"))
+    hw.editor.setPlainText("щось")
+    hw.clear()
+    assert hw.zone.images == [] and hw.editor.toPlainText() == ""
+    assert not hw.copy_btn.isEnabled()

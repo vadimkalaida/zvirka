@@ -44,3 +44,24 @@ class CheckWorker(QThread):
             self.failed.emit(type(exc).__name__)
         finally:
             self._args = None  # drop image references as soon as the check ends
+
+
+class HandwritingWorker(QThread):
+    finished_ok = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, engine, images, spellfix=True, parent=None):
+        super().__init__(parent)
+        self._args = (engine, list(images), spellfix)
+
+    def run(self) -> None:
+        from ..handwriting import recognize
+
+        engine, images, spellfix = self._args
+        try:
+            self.finished_ok.emit(recognize(engine, images, spellfix=spellfix))
+        except Exception as exc:
+            log.warning("handwriting recognition failed: %s", type(exc).__name__)
+            self.failed.emit(type(exc).__name__)
+        finally:
+            self._args = None

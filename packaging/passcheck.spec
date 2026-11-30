@@ -19,6 +19,7 @@ datas = [
 ]
 ICON = str(ROOT / "packaging" / ("zvirka.ico" if sys.platform == "win32" else "zvirka.icns"))
 datas += collect_data_files("pycountry")
+datas += collect_data_files("docx")  # python-docx default template (Word export)
 
 # Qt modules we never use (keeps the install small).
 excludes = [

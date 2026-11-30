@@ -14,6 +14,23 @@ shows mismatches. No network access, ever.*
 
 ## Як користуватися (для тата)
 
+Після запуску відкривається меню з двома інструментами:
+**«Паспорт ↔ DS-160»** і **«Рукопис → текст»**. Кнопка «← Меню» повертає назад.
+
+### Рукопис → текст
+
+1. Перетягніть фото сторінок з рукописним текстом (ручка, олівець або друк) — можна кілька.
+2. Натисніть **«Розпізнати текст»** (кілька секунд на сторінку).
+3. Текст з'явиться праворуч — його можна виправити. **Жовтим** позначено рядки, де програма
+   не впевнена: перевірте їх. Типові помилки розпізнавання (і/и, є/е) виправляються
+   автоматично, але лише коли виправлене слово справді існує в українській мові.
+4. **«Зберегти .docx»** (Word), **«Зберегти .txt»** або **«Копіювати»**.
+
+Чіткий почерк друкованими літерами розпізнається добре; швидкий скоропис — з помилками,
+які треба виправити вручну.
+
+### Паспорт ↔ DS-160
+
 1. Відкрийте програму **«Звірка»** (ярлик на робочому столі).
 2. **Ліворуч — DS-160.** Перетягніть туди скріншоти сторінки перегляду DS-160 (зазвичай два:
    особисті дані і дані паспорта) або клацніть по полю і натисніть **Ctrl+V**.
@@ -35,7 +52,7 @@ shows mismatches. No network access, ever.*
 
 ### Встановлення на Windows
 
-1. Запустіть `zvirka-setup-0.1.0.exe`. Права адміністратора не потрібні.
+1. Запустіть `zvirka-setup-0.2.0.exe`. Права адміністратора не потрібні.
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
 3. Перевірка встановлення: меню Пуск → «Перевірити встановлення (самоперевірка)» — має
@@ -49,6 +66,7 @@ uv run pytest                    # full test suite (~45 s)
 uv run python -m passcheck       # launch the GUI
 uv run python -m passcheck --self-test
 uv run python -m passcheck check --passport P.jpg --ds160 page1.png page2.png
+uv run python -m passcheck handwriting page1.jpg page2.jpg --out text.docx
 uv run python scripts/make_fixtures.py   # re-render synthetic test fixtures (uses macOS fonts)
 ```
 
@@ -104,6 +122,11 @@ Decisions from the spike:
   [mykhailoklimnyk/ua-administrative-codes](https://github.com/mykhailoklimnyk/ua-administrative-codes)
   release 0.1.0, licensed **CC BY 4.0**. Region names and the city-rename table are hand-written
   in `src/passcheck/places.py`.
+- **Ukrainian word list** (`src/passcheck/data/uk_words.tsv.gz`, handwriting spell-fix): built by
+  `scripts/build_uk_words.py` from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
+  (uk, OpenSubtitles 2018; data **CC BY-SA 4.0**, code MIT) plus КАТОТТГ place names and common
+  Ukrainian given names / patronymics.
+- **Handwriting test sample:** rendered with the Caveat font (SIL OFL), fictional text.
 - **Test passport specimen:** public domain, Wikimedia Commons
   ("Ukrainian biometric passport data page.jpg").
 

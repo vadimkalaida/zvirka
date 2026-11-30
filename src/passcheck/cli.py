@@ -108,10 +108,16 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--ds160", nargs="*", default=[], help="DS-160 review-page screenshots")
     chk.add_argument("--ds160-text", help="text file copied from the DS-160 review page")
     chk.add_argument("--deep", action="store_true", help="thorough (slower) passport scan")
+    hw = sub.add_parser("handwriting", help="photos of handwritten pages -> text / .docx / .txt")
+    hw.add_argument("images", nargs="+")
+    hw.add_argument("--out", help="save to this .docx or .txt file (otherwise print)")
+    hw.add_argument("--no-spellfix", action="store_true", help="don't fix і/и-type OCR swaps")
     args = ap.parse_args(argv)
 
     if args.self_test:
         return run_selftest()
+    if args.cmd == "handwriting":
+        return _handwriting(args)
     if args.cmd != "check":
         ap.print_help()
         return 2
@@ -130,4 +136,27 @@ def main(argv: list[str] | None = None) -> int:
     result = run_check(OcrEngine(), passport, ds_images, text, deep=args.deep)
     print(format_result(result))
     print(f"\n({time.time() - t:.1f}s)")
+    return 0
+
+
+def _handwriting(args) -> int:
+    from .export import save_docx, save_txt
+    from .handwriting import recognize
+    from .ocr.engine import OcrEngine
+
+    try:
+        images = [load_image(p) for p in args.images]
+    except ImageLoadError as exc:
+        print(f"{S.ERROR_IMAGE_LOAD}: {exc}", file=sys.stderr)
+        return 2
+    t = time.time()
+    result = recognize(OcrEngine(), images, spellfix=not args.no_spellfix)
+    if args.out:
+        (save_docx if args.out.lower().endswith(".docx") else save_txt)(args.out, result.text)
+        print(S.HW_INFO_SAVED.format(path=args.out))
+    else:
+        print(result.text)
+    unc = sum(r.uncertain for r in result.rows)
+    print(f"\n({len(result.rows)} rows, {unc} uncertain, {result.corrected_words} words fixed, "
+          f"{time.time() - t:.1f}s)", file=sys.stderr)  # fmt: skip
     return 0
