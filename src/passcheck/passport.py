@@ -9,7 +9,7 @@ from .imaging import rotate
 from .models import Confidence, FieldId, FieldValue, PassportRecord, Source
 from .mrz import MrzReading, is_mrz_candidate, read_mrz, to_fields
 from .normalize import fold_to_latin
-from .passport_ua import find_anchor, read_data_page
+from .passport_ua import has_ukrainian_labels, read_data_page
 
 
 def read_passport(engine, image, today: date | None = None) -> PassportRecord:
@@ -42,7 +42,7 @@ def read_passport(engine, image, today: date | None = None) -> PassportRecord:
         return record
 
     # No MRZ: if this looks like a Ukrainian data page, read what we can — all low confidence.
-    if find_anchor(lines, "surname") or find_anchor(lines, "issue"):
+    if has_ukrainian_labels(lines):
         page = read_data_page(lines, engine=engine, image=img, today=today)
         record.ukrainian_data_page = True
         for fid, fv in page.fields.items():
@@ -93,7 +93,7 @@ def _looks_upright(lines) -> bool:
     """
     if not _mostly_horizontal(lines):
         return False
-    return find_anchor(lines, "surname") is not None or find_anchor(lines, "issue") is not None
+    return has_ukrainian_labels(lines)
 
 
 def _mostly_horizontal(lines) -> bool:

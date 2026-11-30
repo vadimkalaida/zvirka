@@ -85,6 +85,16 @@ def _score(target: str, text: str) -> float:
     return fuzz.partial_ratio(target, text)
 
 
+def has_ukrainian_labels(lines) -> bool:
+    """True if the Ukrainian half of a data-page label is printed (not just English ones that
+    every country's passport uses). Gates the no-MRZ Ukrainian fallback."""
+    for key in ("surname", "issue", "given", "birth"):
+        target = _ua_fold(UA_ANCHORS[key])
+        if any(_score(target, _ua_fold(ln.text)) >= _ANCHOR_MIN_SCORE for ln in lines):
+            return True
+    return False
+
+
 def find_anchor(lines, key: str) -> _Anchor | None:
     """Find a label by its English OR its Ukrainian half (whichever reads better)."""
     en_target, ua_target = ANCHORS[key], _ua_fold(UA_ANCHORS[key])
@@ -128,12 +138,22 @@ def _anchor_x(line, text: str, target: str, ukrainian: bool = False) -> float:
     return line.x0 + (line.x1 - line.x0) * start / max(1, len(text))
 
 
+# Other printed label words (never values) on Ukrainian passports and ID cards.
+_OTHER_LABELS_EN = ("record no", "document no", "nationality", "patronymic", "country code",
+                    "holder", "signature", "type", "name")  # fmt: skip
+_OTHER_LABELS_UA = ("запис", "документ", "громадянство", "по батькові", "код держави",
+                    "підпис", "тип")  # fmt: skip
+
+
 def _is_label_line(text: str) -> bool:
     if "/" not in text:
         return False
     en, ua = _label_fold(text), _ua_fold(text)
-    return any(t in en for t in ANCHORS.values()) or any(
-        _ua_fold(t) in ua for t in UA_ANCHORS.values()
+    return (
+        any(t in en for t in ANCHORS.values())
+        or any(_ua_fold(t) in ua for t in UA_ANCHORS.values())
+        or any(t in en for t in _OTHER_LABELS_EN)
+        or any(_ua_fold(t) in ua for t in _OTHER_LABELS_UA)
     )
 
 
