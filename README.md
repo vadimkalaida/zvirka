@@ -1,4 +1,6 @@
-# passcheck — Перевірка DS-160 ↔ паспорт
+# Звірка (Zvirka) — перевірка DS-160 ↔ паспорт
+
+*«Звірка» — звірити дані DS-160 з паспортом. Internal Python package name: `passcheck`.*
 
 Офлайн-програма, яка порівнює дані з DS-160 (скріншоти або скопійований текст) з фото
 паспорта / ID-картки і показує, де вони не збігаються. Працює без інтернету — дані клієнтів
@@ -12,7 +14,7 @@ shows mismatches. No network access, ever.*
 
 ## Як користуватися (для тата)
 
-1. Відкрийте програму **«Перевірка DS-160»** (ярлик на робочому столі).
+1. Відкрийте програму **«Звірка»** (ярлик на робочому столі).
 2. **Ліворуч — DS-160.** Перетягніть туди скріншоти сторінки перегляду DS-160 (зазвичай два:
    особисті дані і дані паспорта) або клацніть по полю і натисніть **Ctrl+V**.
    Можна також на вкладці «Вставити текст» вставити текст, скопійований зі сторінки DS-160
@@ -30,7 +32,7 @@ shows mismatches. No network access, ever.*
 
 ### Встановлення на Windows
 
-1. Запустіть `passcheck-setup-0.1.0.exe`. Права адміністратора не потрібні.
+1. Запустіть `zvirka-setup-0.1.0.exe`. Права адміністратора не потрібні.
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
 3. Перевірка встановлення: меню Пуск → «Перевірити встановлення (самоперевірка)» — має
@@ -51,11 +53,11 @@ uv run python scripts/make_fixtures.py   # re-render synthetic test fixtures (us
 
 - **macOS (local smoke test):**
   `uv run pyinstaller packaging/passcheck.spec --noconfirm --distpath build/dist --workpath build/work`
-  then `build/dist/passcheck/passcheck-cli --self-test`.
+  then `build/dist/zvirka/zvirka-cli --self-test`.
 - **Windows installer:** must be built on Windows (PyInstaller does not cross-compile).
   - GitHub Actions: push this repo to a **private** GitHub repository, then run the
     `build-windows` workflow (Actions tab → Run workflow). It runs the tests, builds the app,
-    runs the built app's `--self-test`, and uploads `passcheck-setup-*.exe` as an artifact.
+    runs the built app's `--self-test`, and uploads `zvirka-setup-*.exe` as an artifact.
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6: `uv sync`, the PyInstaller command
     above, then `iscc packaging\installer.iss`.
 

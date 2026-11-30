@@ -1,6 +1,6 @@
 # PyInstaller spec — one folder containing two executables sharing the same libraries:
-#   passcheck      (windowed GUI for daily use)
-#   passcheck-cli  (console: `passcheck-cli --self-test`, `passcheck-cli check ...`)
+#   Zvirka      (windowed GUI for daily use)
+#   zvirka-cli  (console: `zvirka-cli --self-test`, `zvirka-cli check ...`)
 # Build:  uv run pyinstaller packaging/passcheck.spec --noconfirm
 # -*- mode: python ; coding: utf-8 -*-
 import sys
@@ -41,11 +41,11 @@ a = Analysis(
 pyz = PYZ(a.pure)
 
 gui = EXE(
-    pyz, a.scripts, [], exclude_binaries=True, name="passcheck",
+    pyz, a.scripts, [], exclude_binaries=True, name="Zvirka",
     console=False, upx=False,
 )
 cli = EXE(
-    pyz, a.scripts, [], exclude_binaries=True, name="passcheck-cli",
+    pyz, a.scripts, [], exclude_binaries=True, name="zvirka-cli",
     console=True, upx=False,
 )
-coll = COLLECT(gui, cli, a.binaries, a.datas, upx=False, name="passcheck")
+coll = COLLECT(gui, cli, a.binaries, a.datas, upx=False, name="zvirka")

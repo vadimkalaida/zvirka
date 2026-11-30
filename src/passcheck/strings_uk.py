@@ -2,7 +2,8 @@
 
 from .models import FieldId, Reason, Status, Verdict
 
-APP_TITLE = "Перевірка DS-160 ↔ Паспорт"
+APP_NAME = "Звірка"
+APP_TITLE = "Звірка — перевірка DS-160 ↔ паспорт"
 
 FIELD_LABELS = {
     FieldId.SURNAME: "Прізвище (латиницею)",

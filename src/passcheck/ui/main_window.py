@@ -144,7 +144,7 @@ class MainWindow(QMainWindow):
 
     def _engine_failed(self, message: str) -> None:
         self.check_btn.setText(S.CHECK_BUTTON)
-        QMessageBox.critical(self, S.APP_TITLE, f"{S.ERROR_UNEXPECTED}\n\n{message}")
+        QMessageBox.critical(self, S.APP_NAME, f"{S.ERROR_UNEXPECTED}\n\n{message}")
 
     def _has_inputs(self) -> bool:
         has_ds = bool(self.ds_zone.images) or bool(self.ds_text.toPlainText().strip())
@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
         self.results.show_result(result)
 
     def _check_failed(self, error_type: str) -> None:
-        QMessageBox.warning(self, S.APP_TITLE, f"{S.ERROR_UNEXPECTED} ({error_type})")
+        QMessageBox.warning(self, S.APP_NAME, f"{S.ERROR_UNEXPECTED} ({error_type})")
 
     def _worker_done(self) -> None:
         if self._worker is not None:
@@ -220,7 +220,7 @@ def _light_palette(app: QApplication) -> None:
 def run_gui() -> int:
     logging.basicConfig(level=logging.WARNING)
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName(S.APP_TITLE)
+    app.setApplicationName(S.APP_NAME)
     _light_palette(app)
     win = MainWindow()
     win.show()

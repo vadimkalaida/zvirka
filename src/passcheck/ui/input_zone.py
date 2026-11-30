@@ -157,7 +157,7 @@ class ImageZone(QFrame):
             try:
                 self.add_image(load_image(path))
             except ImageLoadError:
-                QMessageBox.warning(self, S.APP_TITLE, f"{S.ERROR_IMAGE_LOAD}:\n{path}")
+                QMessageBox.warning(self, S.APP_NAME, f"{S.ERROR_IMAGE_LOAD}:\n{path}")
 
     def paste_qimage(self, qimg: QImage) -> None:
         if not qimg.isNull():

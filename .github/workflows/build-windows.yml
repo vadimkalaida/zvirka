@@ -28,7 +28,7 @@ jobs:
         run: uv run pyinstaller packaging/passcheck.spec --noconfirm --distpath build/dist --workpath build/work
 
       - name: Self-test the built app
-        run: build\dist\passcheck\passcheck-cli.exe --self-test
+        run: build\dist\zvirka\zvirka-cli.exe --self-test
 
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -38,6 +38,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: passcheck-windows-installer
+          name: zvirka-windows-installer
           path: build/installer/*.exe
           if-no-files-found: error
