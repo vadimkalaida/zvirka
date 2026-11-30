@@ -118,3 +118,31 @@ def test_recognize_offline(no_network, fixture_image):
 def test_latin_cursive_only_converted_in_ukrainian_lines():
     assert correct_text("Ocbita: КНУ ім. Т. Шевченка")[0].startswith("Освіта")
     assert correct_text("Street name, email, Lviv")[0] == "Street name, email, Lviv"
+
+
+@pytest.mark.parametrize(
+    ("raw", "fixed"),
+    [
+        ("Митомирська обл.", "Житомирська обл."),  # cursive Ж read as М
+        ("Харківсъка обл", "Харківська обл"),  # Russian ъ for ь
+        ("Вінницка обл", "Вінницька обл"),
+        ("м. Бар, Вінницкої області", "м. Бар, Вінницької області"),
+    ],
+)
+def test_oblast_name_before_obl_is_snapped_to_the_only_close_oblast(raw, fixed):
+    assert correct_text(raw)[0] == fixed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Житомирська обл.",  # already right
+        "ЗАПОРІЗЬКА ОБЛ.",
+        "Зелена обл.",  # nothing close: not guessed
+        "Чернігівська обл.",  # Чернігівська / Чернівецька are close to each other: both kept
+        "Чернівецька обл.",
+        "Житомирська вулиця",  # no "обл." after it
+    ],
+)
+def test_oblast_fix_leaves_correct_or_unclear_names_alone(text):
+    assert correct_text(text)[0] == text

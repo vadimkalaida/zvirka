@@ -139,4 +139,54 @@ def correct_text(text: str) -> tuple[str, int]:
             changed += 1
         return fixed
 
-    return _TOKEN.sub(repl, text), changed
+    text = _TOKEN.sub(repl, text)
+    text, n = fix_region_names(text)
+    return text, changed + n
+
+
+# ------------------------------------------------------------------ oblast names
+# There are only 24 oblasts, so a misread name right before "обл." can be snapped to the
+# one it must be ("Митомирська обл." -> "Житомирська обл.") — but only when exactly one oblast
+# is close; otherwise the word is left as is.
+_REGION_WORD = re.compile(
+    r"([А-ЯҐЄІЇЁа-яґєіїё'’-]{5,})(\s+)(?=(?:обл\b|обл\.|област[іьи]))", re.IGNORECASE
+)
+
+
+@lru_cache(maxsize=1)
+def _region_forms() -> dict[str, str]:
+    """Every case form of every oblast adjective, lower case: 'житомирської' -> itself."""
+    from .places import REGIONS
+
+    forms: dict[str, str] = {}
+    for r in REGIONS.values():
+        adj = r.adjective.lower()
+        if " " in adj:  # Crimea, Kyiv/Sevastopol cities: not "<adjective> обл."
+            continue
+        stem = adj[:-1]  # житомирськ-
+        for ending in ("а", "ої", "ій"):
+            forms[stem + ending] = stem + ending
+    return forms
+
+
+def fix_region_names(text: str) -> tuple[str, int]:
+    from rapidfuzz.distance import Levenshtein
+
+    forms = _region_forms()
+    changed = 0
+
+    def repl(m: re.Match) -> str:
+        nonlocal changed
+        word = m.group(1)
+        low = word.lower().replace("’", "'")
+        if low in forms:
+            return m.group(0)
+        limit = 1 if len(low) < 8 else 2
+        scored = sorted((Levenshtein.distance(low, f), f) for f in forms)
+        (best_d, best), second_d = scored[0], scored[1][0]
+        if best_d > limit or second_d <= best_d:
+            return m.group(0)  # nothing close, or two oblasts equally close: don't guess
+        changed += 1
+        return _match_case(word, best) + m.group(2)
+
+    return _REGION_WORD.sub(repl, text), changed
