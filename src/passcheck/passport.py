@@ -83,15 +83,15 @@ def _best_orientation(engine, image, today):
         img = rotate(image, degrees)
         lines = engine.read(img)
         reading = read_mrz(engine, img, lines, today)
-        score = reading.result.valid_count if reading else -1
+        score = reading.result.core_valid if reading else -1
         confident = sum(1 for ln in lines if ln.confidence >= 0.8)
         if not _mostly_horizontal(lines):
             confident //= 4  # rotated geometry: strongly prefer an upright orientation
         if best is None or (score, confident) > (best[0], best[1]):
             best = (score, confident, lines, img, reading)
-        if reading is not None and reading.result.valid_count > 0:
-            # Any valid MRZ check digit proves this orientation is upright: a rotated photo
-            # cannot yield one. Don't spend 3 more OCR passes trying other rotations.
+        if reading is not None and reading.result.plausible:
+            # Valid check digits on number/birth/expiry prove this orientation is upright: a
+            # rotated photo cannot yield them. Don't spend 3 more OCR passes on other rotations.
             break
         if degrees == 0 and reading is None and _looks_upright(lines):
             break  # readable upright page without MRZ (e.g. MRZ cropped off) — don't rotate

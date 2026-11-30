@@ -38,6 +38,11 @@ def check_digit(s: str) -> int:
     return total % 10
 
 
+def _cd_core(data: str, cd: str) -> bool:
+    """Check digit of a field that must not be empty (empty fields pass _cd_ok trivially)."""
+    return data.strip("<") != "" and _cd_ok(data, cd)
+
+
 def _cd_ok(data: str, cd: str) -> bool:
     if cd == "<":
         return data.strip("<") == "" or check_digit(data) == 0
@@ -64,7 +69,11 @@ def is_mrz_candidate(text: str) -> bool:
     cleaned = clean_mrz_text(raw)
     if len(cleaned) / len(raw) < 0.9:
         return False
-    return "<" in cleaned or sum(c.isdigit() for c in cleaned) > len(cleaned) * 0.4
+    # Real MRZ lines contain '<' fillers; a long all-digit line is allowed only at full length.
+    # (A data-page row like "24 СЕР/AUG 91 1234567890" must never pass as an MRZ line.)
+    if "<" in cleaned:
+        return True
+    return len(cleaned) >= 40 and sum(c.isdigit() for c in cleaned) > len(cleaned) * 0.4
 
 
 @dataclass
@@ -91,13 +100,22 @@ def find_mrz_lines(ocr_lines) -> MrzCandidate | None:
             cands.append((clean_mrz_text(joined), box))
     if len(cands) < 2:
         return None
-    # Prefer 3 lines of ~30 (TD1) when present, else the last 2 lines.
-    last3 = cands[-3:]
-    if len(last3) == 3 and all(24 <= len(c[0]) <= 34 for c in last3):
-        chosen = last3
-    else:
-        chosen = cands[-2:]
-    return MrzCandidate([c[0] for c in chosen], [c[1] for c in chosen])
+    # Line 1 of every MRZ starts with the document type (P, I, A, C or V). Choose the last such
+    # start that has enough lines after it; never pair unrelated rows (e.g. a date row + MRZ
+    # line 1 when line 2 was not detected — the band re-read handles that case).
+    for i in range(len(cands) - 1, -1, -1):
+        doc_type = cands[i][0][:1].translate(_TO_ALPHA)  # "10HRV..." is "IOHRV..." misread
+        if doc_type not in ("P", "I", "A", "C", "V") or len(cands[i][0]) < 2:
+            continue
+        trio = cands[i : i + 3]
+        if len(trio) == 3 and doc_type in "IAC" and all(24 <= len(c[0]) <= 34 for c in trio):
+            chosen = trio
+        elif i + 1 < len(cands):
+            chosen = cands[i : i + 2]
+        else:
+            continue
+        return MrzCandidate([c[0] for c in chosen], [c[1] for c in chosen])
+    return None
 
 
 def guess_format(lines: list[str]) -> str | None:
@@ -107,7 +125,7 @@ def guess_format(lines: list[str]) -> str | None:
         avg = sum(len(x) for x in lines) / 2
         if avg >= 40 or max(len(x) for x in lines) >= 41:
             return "TD3"
-        if avg >= 30:
+        if avg >= 33:
             return "TD2"
     return None
 
@@ -134,6 +152,16 @@ class MrzResult:
     @property
     def valid_count(self) -> int:
         return sum(self.checks.values())
+
+    @property
+    def core_valid(self) -> int:
+        """Valid check digits on the fields that matter (number, birth, expiry). Unlike
+        valid_count this ignores empty-field digits, which pass trivially even for garbage."""
+        return sum(self.checks.get(k, False) for k in ("doc_number", "birth_date", "expiry_date"))
+
+    @property
+    def plausible(self) -> bool:
+        return self.core_valid >= 2
 
     @property
     def all_valid(self) -> bool:
@@ -249,9 +277,9 @@ def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
 
         number = _repair_doc_number(number, state, fmt)
         checks = {
-            "doc_number": _cd_ok(number, num_cd),
-            "birth_date": _cd_ok(dob, dob_cd),
-            "expiry_date": _cd_ok(exp, exp_cd),
+            "doc_number": _cd_core(number, num_cd),
+            "birth_date": _cd_core(dob, dob_cd),
+            "expiry_date": _cd_core(exp, exp_cd),
             "composite": composite_ok(number),
         }
         if fmt == "TD3":
@@ -272,9 +300,9 @@ def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
 
         number = _repair_doc_number(number, state, fmt)
         checks = {
-            "doc_number": _cd_ok(number, num_cd),
-            "birth_date": _cd_ok(dob, dob_cd),
-            "expiry_date": _cd_ok(exp, exp_cd),
+            "doc_number": _cd_core(number, num_cd),
+            "birth_date": _cd_core(dob, dob_cd),
+            "expiry_date": _cd_core(exp, exp_cd),
             "composite": composite_ok(number),
         }
 
@@ -335,17 +363,19 @@ def read_mrz(engine, image, ocr_lines, today: date | None = None) -> MrzReading 
     Falls back to re-reading an upscaled bottom band when the full-page pass finds nothing usable.
     """
     reading = _read_from_lines(engine, image, ocr_lines, today)
-    if reading and reading.result.valid_count > 0:
+    if reading and reading.result.plausible:
         return reading
     h = image.shape[0]
     band = image[int(h * 0.55) :, :]
     band = cv2.resize(band, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
     band_reading = _read_from_lines(engine, band, engine.read(band, "eslav"), today)
-    if band_reading and (
-        reading is None or band_reading.result.valid_count > reading.result.valid_count
-    ):
-        return band_reading
-    return reading
+
+    def score(r):
+        return (r.result.core_valid, r.result.valid_count) if r else (-1, -1)
+
+    best = band_reading if score(band_reading) > score(reading) else reading
+    # No valid check digit on number/birth/expiry at all: this is not an MRZ we can use.
+    return best if best is not None and best.result.core_valid >= 1 else None
 
 
 def _read_from_lines(engine, image, ocr_lines, today) -> MrzReading | None:

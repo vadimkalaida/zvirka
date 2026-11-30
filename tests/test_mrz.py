@@ -214,3 +214,24 @@ def test_passport_with_dropped_trailing_fillers_is_not_mistaken_for_td2():
     r = parse_candidate([l1, l2], TODAY)
     assert r.doc_format == "TD3" and r.all_valid
     assert (r.surname, r.given_names) == ("MARIANENKO", "NATALIIA")
+
+
+def test_date_row_plus_mrz_line1_is_not_an_mrz():
+    """Regression (user report): MRZ line 2 not detected on the full page; a data-page row
+    ("24 СЕР/AUG 91" + record number) was paired with MRZ line 1 and parsed as garbage."""
+    lines = [
+        OcrLine("24 CEP/AUG 91", (424, 419, 683, 462), 0.95),
+        OcrLine("1234567890", (912, 416, 1119, 459), 0.99),
+        OcrLine("P<UKRKALASHNYK<<OLENA<<<<<<<<<<<<<<<<<<<<<<<", (67, 803, 1341, 845), 0.9),
+    ]
+    assert find_mrz_lines(lines) is None
+
+
+def test_garbage_pair_is_not_plausible():
+    r = parse_candidate(["24CEPAUG911234567890<<<<<<<<<<<<", UA[0]], TODAY)
+    assert r is None or not r.plausible
+
+
+def test_empty_fields_do_not_count_as_valid_core_checks():
+    r = parse_candidate(["P<UTO<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<", "<" * 44], TODAY)
+    assert r is None or r.core_valid == 0
