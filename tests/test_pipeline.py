@@ -77,3 +77,19 @@ def test_cli_bad_image_path(capsys, tmp_path):
     bad = tmp_path / "not_an_image.jpg"
     bad.write_text("nope")
     assert main(["check", "--passport", str(bad)]) == 2
+
+
+def test_console_output_survives_legacy_windows_code_page(monkeypatch):
+    """Regression (Windows CI): printing Ukrainian/emoji to a cp1252 console crashed."""
+    import io
+    import sys
+
+    from passcheck.cli import setup_console
+
+    raw = io.BytesIO()
+    legacy = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", legacy)
+    setup_console()
+    print("✅ Прізвище — збігається")
+    sys.stdout.flush()
+    assert "Прізвище".encode() in raw.getvalue()
