@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QGroupBox,
@@ -217,10 +218,17 @@ def _light_palette(app: QApplication) -> None:
     app.setStyleSheet(STYLE)
 
 
+def icon_path() -> Path:
+    base = getattr(sys, "_MEIPASS", None)
+    root = Path(base) / "passcheck" if base else Path(__file__).resolve().parent.parent
+    return root / "ui" / "assets" / "icon.png"
+
+
 def run_gui() -> int:
     logging.basicConfig(level=logging.WARNING)
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(S.APP_NAME)
+    app.setWindowIcon(QIcon(str(icon_path())))
     _light_palette(app)
     win = MainWindow()
     win.show()

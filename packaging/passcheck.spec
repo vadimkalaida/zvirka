@@ -15,7 +15,9 @@ datas = [
     (str(PKG / "ocr" / "models"), "passcheck/ocr/models"),
     (str(PKG / "selftest"), "passcheck/selftest"),
     (str(PKG / "data"), "passcheck/data"),  # Ukrainian places gazetteer
+    (str(PKG / "ui" / "assets"), "passcheck/ui/assets"),  # window icon
 ]
+ICON = str(ROOT / "packaging" / ("zvirka.ico" if sys.platform == "win32" else "zvirka.icns"))
 datas += collect_data_files("pycountry")
 
 # Qt modules we never use (keeps the install small).
@@ -42,10 +44,10 @@ pyz = PYZ(a.pure)
 
 gui = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="Zvirka",
-    console=False, upx=False,
+    console=False, upx=False, icon=ICON,
 )
 cli = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="zvirka-cli",
-    console=True, upx=False,
+    console=True, upx=False, icon=ICON,
 )
 coll = COLLECT(gui, cli, a.binaries, a.datas, upx=False, name="zvirka")

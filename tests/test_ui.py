@@ -121,3 +121,12 @@ def test_all_visible_strings_are_ukrainian():
 def test_qimage_null_paste_is_ignored(window):
     window.pp_zone.paste_qimage(QImage())
     assert window.pp_zone.images == []
+
+
+def test_app_icon_is_bundled_and_loads():
+    from PySide6.QtGui import QIcon
+
+    from passcheck.ui.main_window import icon_path
+
+    assert icon_path().is_file()
+    assert not QIcon(str(icon_path())).isNull()
