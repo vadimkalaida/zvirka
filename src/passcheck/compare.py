@@ -37,8 +37,8 @@ from .normalize import (
     norm_sex,
     parse_ds160_date,
     to_mrz_name,
-    transliterate_ua,
 )
+from .places import PlaceOutcome, compare_places
 
 DATA_PAGE_FIELDS = {FieldId.NATIVE_NAME, FieldId.ISSUE_DATE, FieldId.AUTHORITY,
                     FieldId.PLACE_OF_BIRTH}  # fmt: skip
@@ -184,19 +184,24 @@ def _country(fid, dv, pv: FieldValue, pp: PassportRecord, shown_pp) -> FieldResu
     return _decide(fid, dv, shown_pp, verdict, pv.confidence)
 
 
-_PLACE_PREFIX = re.compile(r"^(М|С|СМТ|СЕЛ|СЕЛИЩЕ|МІСТО|СЕЛО)\.?\s+")
-
-
 def _place(fid, dv, pv: FieldValue, pp: PassportRecord, shown_pp) -> FieldResult:
-    """Never MISMATCH: places are spelled many legitimate ways. MATCH only on exact city."""
-    if pv.note is Reason.PLACE_REGION_ONLY:
-        return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.PLACE_REGION_ONLY)
-    city_cyr = _PLACE_PREFIX.sub("", pv.text.split("/")[0].strip())
-    city_lat = transliterate_ua(city_cyr)
-    ds_city = re.sub(r"[^A-Z ]", "", dv.upper().split(",")[0]).strip()
-    if city_lat and city_lat == ds_city:
+    """Gazetteer-backed comparison (see places.py).
+
+    MISMATCH only when both sides are real, known, different places/regions and the passport
+    reading is confident; anything undecidable is "check by eye".
+    """
+    outcome = compare_places(pv.text, dv)
+    if outcome is PlaceOutcome.MATCH:
         return FieldResult(fid, dv, shown_pp, Status.MATCH)
-    return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.UNREADABLE)
+    if outcome is PlaceOutcome.REGION_MATCH:
+        return FieldResult(fid, dv, shown_pp, Status.MATCH, Reason.PLACE_REGION_MATCH)
+    if outcome is PlaceOutcome.DS160_REGION_INCONSISTENT:
+        return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.PLACE_DS160_REGION)
+    if outcome is PlaceOutcome.MISMATCH and pv.confidence is Confidence.HIGH:
+        return FieldResult(fid, dv, shown_pp, Status.MISMATCH)
+    if outcome is PlaceOutcome.MISMATCH:
+        return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.UNREADABLE)
+    return FieldResult(fid, dv, shown_pp, Status.CHECK, Reason.PLACE_UNKNOWN)
 
 
 _SPECIAL = {

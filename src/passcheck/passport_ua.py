@@ -17,7 +17,7 @@ from datetime import date
 from rapidfuzz import fuzz
 
 from .imaging import crop_box
-from .models import Confidence, FieldId, FieldValue, Reason, Source
+from .models import Confidence, FieldId, FieldValue, Source
 from .normalize import (
     format_date,
     norm_authority,
@@ -254,11 +254,13 @@ def read_data_page(
     # --- place of birth (usually region/city + country code, Cyrillic)
     place_line = value("place")
     if place_line is not None:
-        cyr, _ = _split_bilingual(place_line.text)
+        cyr, country = _split_bilingual(place_line.text)
         text = norm_cyrillic_place(cyr)
-        note = Reason.PLACE_REGION_ONLY if "ОБЛ" in text else None
+        code = re.sub(r"[^A-Z]", "", country.upper())
+        if len(code) == 3:
+            text = f"{text}/{code}"  # e.g. "М. ЧЕРКАСИ/UKR" — country code kept for comparison
         conf = Confidence.HIGH if place_line.confidence >= _OCR_CONF_MIN else Confidence.LOW
-        out[FieldId.PLACE_OF_BIRTH] = FieldValue(text, conf, Source.DATA_PAGE, note)
+        out[FieldId.PLACE_OF_BIRTH] = FieldValue(text, conf, Source.DATA_PAGE)
     return page
 
 

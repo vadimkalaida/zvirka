@@ -189,20 +189,43 @@ def test_foreign_document_data_page_fields_are_check():  # covers AE4
     assert row(res, FieldId.BIRTH_DATE).status is Status.MATCH
 
 
-def test_place_of_birth_rules():
-    res = compare(ds160(), ua_passport())
-    assert row(res, FieldId.PLACE_OF_BIRTH).status is Status.MATCH
-    region = ua_passport(
-        **{
-            FieldId.PLACE_OF_BIRTH: fv(
-                "ЗАПОРІЗЬКА ОБЛ", source=Source.DATA_PAGE, note=Reason.PLACE_REGION_ONLY
-            )
-        }  # fmt: skip
-    )
-    r = row(compare(ds160(), region), FieldId.PLACE_OF_BIRTH)
-    assert r.status is Status.CHECK and r.reason is Reason.PLACE_REGION_ONLY
-    other = ua_passport(**{FieldId.PLACE_OF_BIRTH: fv("М. ЛЬВІВ", source=Source.DATA_PAGE)})
-    assert row(compare(ds160(), other), FieldId.PLACE_OF_BIRTH).status is Status.CHECK  # never ❌
+def _place_row(passport_text, ds_text, conf=H):
+    pp = ua_passport(**{FieldId.PLACE_OF_BIRTH: fv(passport_text, conf, Source.DATA_PAGE)})
+    return row(compare(ds160(**{FieldId.PLACE_OF_BIRTH: ds_text}), pp), FieldId.PLACE_OF_BIRTH)
+
+
+def test_place_same_city_matches():
+    r = _place_row("М. ЗАПОРІЖЖЯ/UKR", "ZAPORIZHZHIA, ZAPORIZHZHIA REG, UKRAINE")
+    assert r.status is Status.MATCH
+
+
+def test_place_different_known_cities_is_mismatch():
+    r = _place_row("М.ЧЕРКАСИ/UKR", "ZAPORIZHZHIA, ZAPORIZHZHIA REG, UKRAINE")
+    assert r.status is Status.MISMATCH
+
+
+def test_place_different_cities_with_uncertain_reading_is_check():
+    r = _place_row("М.ЧЕРКАСИ/UKR", "ZAPORIZHZHIA, ZAPORIZHZHIA REG, UKRAINE", conf=L)
+    assert r.status is Status.CHECK
+
+
+def test_place_region_only_passport():
+    r = _place_row("ЗАПОРІЗЬКА ОБЛ/UKR", "ZAPORIZHZHIA, ZAPORIZHZHIA REG, UKRAINE")
+    assert r.status is Status.MATCH and r.reason is Reason.PLACE_REGION_MATCH
+    r = _place_row("ЛЬВІВСЬКА ОБЛ/UKR", "ZAPORIZHZHIA, ZAPORIZHZHIA REG, UKRAINE")
+    assert r.status is Status.MISMATCH
+
+
+def test_place_ds160_region_inconsistent_with_city():
+    r = _place_row("М. ДРОГОБИЧ/UKR", "DROHOBYCH, ZAPORIZHZHIA REG, UKRAINE")
+    assert r.status is Status.CHECK and r.reason is Reason.PLACE_DS160_REGION
+
+
+def test_place_unknown_village_is_check():
+    r = _place_row("С. НЕІСНУЮЧЕСЕЛО/UKR", "NEISNUIUCHESELO, LVIV REG, UKRAINE")
+    assert r.status is Status.MATCH  # exact transliteration still confirms
+    r = _place_row("С. НЕІСНУЮЧЕСЕЛО/UKR", "SOMEWHERE, LVIV REG, UKRAINE")
+    assert r.status is Status.CHECK and r.reason is Reason.PLACE_UNKNOWN
 
 
 def test_unparseable_ds160_date_is_check():

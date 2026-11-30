@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from passcheck.imaging import rotate
-from passcheck.models import Confidence, FieldId, Reason
+from passcheck.models import Confidence, FieldId
 from passcheck.ocr.engine import OcrLine
 from passcheck.passport import read_passport
 from passcheck.passport_ua import read_data_page
@@ -76,11 +76,9 @@ def test_authority_garbage_is_low_confidence():
     assert page.fields[FieldId.AUTHORITY].confidence is Confidence.LOW
 
 
-def test_place_of_birth_region_form_flagged():
+def test_place_of_birth_keeps_country_code():
     page = read_data_page(ua_lines(), "IVANENKO", "OLENA", None, today=TODAY)
-    place = page.fields[FieldId.PLACE_OF_BIRTH]
-    assert place.text == "ЗАПОРІЗЬКА ОБЛ"
-    assert place.note is Reason.PLACE_REGION_ONLY
+    assert page.fields[FieldId.PLACE_OF_BIRTH].text == "ЗАПОРІЗЬКА ОБЛ/UKR"
 
 
 def test_misread_cyrillic_name_is_low_confidence_not_wrong():

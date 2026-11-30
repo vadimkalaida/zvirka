@@ -52,7 +52,9 @@ class Reason(StrEnum):
     CHECK_DIGIT_FAILED = "check_digit_failed"
     NOT_ON_DOCUMENT = "not_on_document"
     NAME_TRUNCATED = "name_truncated"
-    PLACE_REGION_ONLY = "place_region_only"
+    PLACE_REGION_MATCH = "place_region_match"
+    PLACE_DS160_REGION = "place_ds160_region"
+    PLACE_UNKNOWN = "place_unknown"
     UNPARSEABLE_DS160 = "unparseable_ds160"
 
 

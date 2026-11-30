@@ -43,3 +43,6 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/passcheck/places.py" = ["E501"]  # one region per line reads better than wrapped tuples

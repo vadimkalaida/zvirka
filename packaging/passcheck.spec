@@ -14,6 +14,7 @@ PKG = ROOT / "src" / "passcheck"
 datas = [
     (str(PKG / "ocr" / "models"), "passcheck/ocr/models"),
     (str(PKG / "selftest"), "passcheck/selftest"),
+    (str(PKG / "data"), "passcheck/data"),  # Ukrainian places gazetteer
 ]
 datas += collect_data_files("pycountry")
 

@@ -89,3 +89,15 @@ Decisions from the spike:
   is shown as "check by eye", never as a mismatch.
 - Dates on the data page are taken from the Latin month after the slash (`25 BEP/SEP 13`).
 - Gate: **passed**. Tesseract fallback not needed.
+
+## Data sources and licences
+
+- **OCR models:** PaddleOCR PP-OCRv5 (Apache-2.0), official PaddlePaddle ONNX exports — see
+  `src/passcheck/ocr/models/MANIFEST.txt`.
+- **Ukrainian places gazetteer** (`src/passcheck/data/places_ua.tsv.gz`, place-of-birth check):
+  built by `scripts/build_places.py` from the КАТОТТГ codifier as published in
+  [mykhailoklimnyk/ua-administrative-codes](https://github.com/mykhailoklimnyk/ua-administrative-codes)
+  release 0.1.0, licensed **CC BY 4.0**. Region names and the city-rename table are hand-written
+  in `src/passcheck/places.py`.
+- **Test passport specimen:** public domain, Wikimedia Commons
+  ("Ukrainian biometric passport data page.jpg").
