@@ -1,7 +1,7 @@
 ---
 title: "feat: Offline passport ↔ DS-160 checker (v1)"
 type: feat
-status: active
+status: completed
 date: 2026-11-30
 origin: docs/brainstorms/2026-11-30-passport-ds160-checker-requirements.md
 ---

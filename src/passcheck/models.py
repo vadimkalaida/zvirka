@@ -41,8 +41,6 @@ class Confidence(StrEnum):
 class Source(StrEnum):
     MRZ = "mrz"
     DATA_PAGE = "data_page"
-    DS160_IMAGE = "ds160_image"
-    DS160_TEXT = "ds160_text"
 
 
 class Reason(StrEnum):

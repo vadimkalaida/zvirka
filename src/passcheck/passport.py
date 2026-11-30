@@ -11,9 +11,6 @@ from .mrz import MrzReading, is_mrz_candidate, read_mrz, to_fields
 from .normalize import fold_to_latin
 from .passport_ua import find_anchor, read_data_page
 
-DATA_PAGE_FIELDS = (FieldId.NATIVE_NAME, FieldId.ISSUE_DATE, FieldId.AUTHORITY,
-                    FieldId.PLACE_OF_BIRTH)  # fmt: skip
-
 
 def read_passport(engine, image, today: date | None = None) -> PassportRecord:
     lines, img, reading = _best_orientation(engine, image, today)
@@ -78,7 +75,9 @@ def _best_orientation(engine, image, today):
             confident //= 4  # rotated geometry: strongly prefer an upright orientation
         if best is None or (score, confident) > (best[0], best[1]):
             best = (score, confident, lines, img, reading)
-        if reading is not None and reading.result.all_valid:
+        if reading is not None and reading.result.valid_count > 0:
+            # Any valid MRZ check digit proves this orientation is upright: a rotated photo
+            # cannot yield one. Don't spend 3 more OCR passes trying other rotations.
             break
         if degrees == 0 and reading is None and _looks_upright(lines):
             break  # readable upright page without MRZ (e.g. MRZ cropped off) — don't rotate

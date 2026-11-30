@@ -71,7 +71,6 @@ def is_mrz_candidate(text: str) -> bool:
 class MrzCandidate:
     lines: list[str]
     boxes: list[tuple[float, float, float, float]]
-    confidences: list[float]
 
 
 def find_mrz_lines(ocr_lines) -> MrzCandidate | None:
@@ -89,8 +88,7 @@ def find_mrz_lines(ocr_lines) -> MrzCandidate | None:
         if is_mrz_candidate(joined):
             box = (min(x.x0 for x in row), min(x.y0 for x in row),
                    max(x.x1 for x in row), max(x.y1 for x in row))  # fmt: skip
-            conf = min(x.confidence for x in row)
-            cands.append((clean_mrz_text(joined), box, conf))
+            cands.append((clean_mrz_text(joined), box))
     if len(cands) < 2:
         return None
     # Prefer 3 lines of ~30 (TD1) when present, else the last 2 lines.
@@ -99,7 +97,7 @@ def find_mrz_lines(ocr_lines) -> MrzCandidate | None:
         chosen = last3
     else:
         chosen = cands[-2:]
-    return MrzCandidate([c[0] for c in chosen], [c[1] for c in chosen], [c[2] for c in chosen])
+    return MrzCandidate([c[0] for c in chosen], [c[1] for c in chosen])
 
 
 def guess_format(lines: list[str]) -> str | None:
