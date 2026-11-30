@@ -133,6 +133,16 @@ class Place:
 
 
 @lru_cache(maxsize=1)
+def _folded_index() -> dict[str, list[str]]:
+    """І/И/Ї-insensitive name index (OCR swaps these letters freely: КИЇВ -> КІІВ)."""
+    by_name, _ = _gazetteer()
+    index: dict[str, list[str]] = {}
+    for name in by_name:
+        index.setdefault(_fold_i(name), []).append(name)
+    return index
+
+
+@lru_cache(maxsize=1)
 def _gazetteer() -> tuple[dict[str, list[Place]], dict[str, list[Place]]]:
     """(by Cyrillic name, by official transliteration). Loaded once, ~25k entries."""
     base = getattr(sys, "_MEIPASS", None)
@@ -165,6 +175,11 @@ def lookup_cyrillic(name: str, category: str | None = None) -> tuple[list[Place]
     name = RENAMED_CITIES.get(name, name)
     if name in by_name:
         return by_name[name], True
+    folded = _folded_index().get(_fold_i(name), [])
+    if category and len(folded) > 1:
+        folded = [n for n in folded if any(p.category in (category, "К") for p in by_name[n])]
+    if len(folded) == 1:  # same name up to І/И/Ї confusion: as good as exact
+        return by_name[folded[0]], True
     if len(name) >= 5:
         close = [n for n in by_name if abs(len(n) - len(name)) <= 1
                  and Levenshtein.distance(n, name, score_cutoff=1) <= 1]  # fmt: skip

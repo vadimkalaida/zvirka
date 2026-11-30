@@ -171,3 +171,15 @@ def test_label_with_shch_misread_as_sh_is_found():
     lines[6] = _l("Призвише/ Suтаme", 420, 180)  # real eval OCR output
     page = read_data_page(lines, "IVANENKO", "OLENA", None, today=TODAY)
     assert page.latin_surname == "IVANENKO"
+
+
+def test_official_web_specimen_low_resolution(engine, fixture_image):
+    """Official Ukrainian specimen as published on the web (900x450). Its printed Latin given
+    name is MARYANA while the MRZ says MARIANA: MRZ + transliterated Cyrillic agree (2 of 3)."""
+    record = read_passport(engine, fixture_image("ua_passport_specimen_web.png"), TODAY)
+    f = record.fields
+    assert record.mrz_valid
+    assert (f[FieldId.SURNAME].text, f[FieldId.GIVEN_NAMES].text) == ("TKACHENKO", "MARIANA")
+    assert f[FieldId.GIVEN_NAMES].confidence is Confidence.HIGH
+    assert f[FieldId.NATIVE_NAME].text == "ТКАЧЕНКО МАР'ЯНА"
+    assert f[FieldId.ISSUE_DATE].text == "25.09.2013"

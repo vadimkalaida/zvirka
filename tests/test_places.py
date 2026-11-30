@@ -96,3 +96,9 @@ def test_gazetteer_knows_cities_and_their_regions():
     assert any(p.region == "CHERKASY" for p in lookup_latin("CHERKASY"))
     places, exact = lookup_cyrillic("ДНІПРОПЕТРОВСЬК")  # rename resolved
     assert exact and any(p.name == "ДНІПРО" for p in places)
+
+
+def test_i_letter_confusions_in_city_name():
+    # Official web specimen at low resolution: КИЇВ read as КІІВ.
+    assert compare_places("М. КІІВ/UKR", "KYIV, KYIV REG, UKRAINE") is Out.MATCH
+    assert compare_places("М. ЧЕРНІГИВ/UKR", "CHERNIHIV, CHERNIHIV REG, UKRAINE") is Out.MATCH

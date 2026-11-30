@@ -151,10 +151,16 @@ def _resolve_names_ua(res, page) -> tuple[tuple[str, str], bool]:
     mrz = (res.surname, res.given_names)
     viz = (page.latin_surname, page.latin_given)
     if not all(viz):
-        return mrz, False
+        cyr_lat = (transliterate_ua(page.cyr_surname or ""), transliterate_ua(page.cyr_given or ""))
+        both = _same_latin(mrz[0], cyr_lat[0]) and _same_latin(mrz[1], cyr_lat[1])
+        return mrz, both
     if _same_latin(mrz[0], viz[0]) and _same_latin(mrz[1], viz[1]):
         return mrz, True
     cyr_lat = (transliterate_ua(page.cyr_surname or ""), transliterate_ua(page.cyr_given or ""))
+    if _same_latin(mrz[0], cyr_lat[0]) and _same_latin(mrz[1], cyr_lat[1]):
+        # MRZ and the official transliteration of the Cyrillic agree; the printed Latin name may
+        # legitimately differ (e.g. the official specimen prints MARYANA, MRZ says MARIANA).
+        return mrz, True
     viz_form = f"{to_mrz_name(viz[0])}<<{to_mrz_name(viz[1])}"
     mrz_field = res.lines[0][5:].rstrip("<") if res.doc_format == "TD3" else ""
     mrz_close = Levenshtein.distance(mrz_field, viz_form, score_cutoff=3) <= 2
