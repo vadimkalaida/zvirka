@@ -1,0 +1,15 @@
+# Private real-client data — NEVER commit
+samples/private/
+
+# Local tooling
+.remember/
+.claude/worktrees/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+.DS_Store
