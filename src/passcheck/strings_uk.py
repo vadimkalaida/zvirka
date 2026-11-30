@@ -54,19 +54,20 @@ VERDICTS = {
 
 # --- UI (main window)
 DS160_ZONE_TITLE = "1. DS-160"
-DS160_ZONE_HINT = "Перетягніть скріншоти сюди, натисніть щоб вибрати, або Ctrl+V"
+DS160_ZONE_HINT = "Перетягніть скріншоти DS-160 сюди або клацніть тут і натисніть Ctrl+V"
 DS160_TEXT_TAB = "Вставити текст"
 DS160_IMAGES_TAB = "Скріншоти"
 DS160_TEXT_PLACEHOLDER = (
     "Скопіюйте текст зі сторінки перегляду DS-160 (Ctrl+A, Ctrl+C) і вставте сюди"
 )
 PASSPORT_ZONE_TITLE = "2. Паспорт / ID-картка"
-PASSPORT_ZONE_HINT = "Перетягніть фото паспорта сюди, натисніть щоб вибрати, або Ctrl+V"
+PASSPORT_ZONE_HINT = "Перетягніть фото паспорта сюди або клацніть тут і натисніть Ctrl+V"
 CHECK_BUTTON = "Перевірити"
 CHECK_BUTTON_LOADING = "Завантаження…"
 CHECK_BUTTON_RUNNING = "Перевіряю…"
 NEW_CLIENT_BUTTON = "Новий клієнт"
 REMOVE_IMAGE = "Видалити"
+BROWSE_BUTTON = "Вибрати файл…"
 COL_FIELD = "Поле"
 COL_DS160 = "DS-160"
 COL_PASSPORT = "Паспорт"
