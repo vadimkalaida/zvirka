@@ -112,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     hw.add_argument("images", nargs="+")
     hw.add_argument("--out", help="save to this .docx or .txt file (otherwise print)")
     hw.add_argument("--no-spellfix", action="store_true", help="don't fix і/и-type OCR swaps")
+    hw.add_argument("--ai", action="store_true", help="local AI model (slower, reads cursive)")
     args = ap.parse_args(argv)
 
     if args.self_test:
@@ -150,7 +151,17 @@ def _handwriting(args) -> int:
         print(f"{S.ERROR_IMAGE_LOAD}: {exc}", file=sys.stderr)
         return 2
     t = time.time()
-    result = recognize(OcrEngine(), images, spellfix=not args.no_spellfix)
+    if args.ai:
+        from .handwriting import recognize_ai
+        from .vlm import locate
+
+        runtime = locate()
+        if runtime is None:
+            print(S.HW_AI_NOT_INSTALLED, file=sys.stderr)
+            return 2
+        result = recognize_ai(OcrEngine(), images, runtime, spellfix=not args.no_spellfix)
+    else:
+        result = recognize(OcrEngine(), images, spellfix=not args.no_spellfix)
     if args.out:
         (save_docx if args.out.lower().endswith(".docx") else save_txt)(args.out, result.text)
         print(S.HW_INFO_SAVED.format(path=args.out))

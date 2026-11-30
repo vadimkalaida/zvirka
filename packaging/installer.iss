@@ -2,8 +2,12 @@
 ; Build after PyInstaller:  iscc packaging\installer.iss
 ; Installs per-user (no administrator rights needed), Ukrainian installer language.
 
+#if Ver < EncodeVer(6, 5, 2)
+  #error Inno Setup 6.5.2+ is required for a single installer larger than 2 GB (AI model)
+#endif
+
 #define AppName "Звірка"
-#define AppVersion "0.2.0"
+#define AppVersion "0.3.0"
 #define AppExe "Zvirka.exe"
 
 [Setup]
@@ -32,7 +36,9 @@ Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\build\dist\zvirka\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\dist\zvirka\*"; DestDir: "{app}"; Excludes: "*.gguf"; Flags: ignoreversion recursesubdirs createallsubdirs
+; AI model weights are already compressed: store them as-is (much faster build, same size)
+Source: "..\build\dist\zvirka\_internal\passcheck\vlm\models\*.gguf"; DestDir: "{app}\_internal\passcheck\vlm\models"; Flags: ignoreversion nocompression skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

@@ -26,8 +26,12 @@ shows mismatches. No network access, ever.*
    автоматично, але лише коли виправлене слово справді існує в українській мові.
 4. **«Зберегти .docx»** (Word), **«Зберегти .txt»** або **«Копіювати»**.
 
-Чіткий почерк друкованими літерами розпізнається добре; швидкий скоропис — з помилками,
-які треба виправити вручну.
+Чіткий почерк друкованими літерами розпізнається добре. Для **скоропису** натисніть
+**«🤖 Точне розпізнавання (ШІ, довше)»**: штучний інтелект на цьому комп'ютері (без інтернету)
+читає почерк значно краще, але повільніше — приблизно 2–4 хвилини на сторінку; текст
+з'являється поступово, можна скасувати. Цифри та e-mail звіряються зі звичайним
+розпізнаванням: якщо вони розходяться, показуються **обидва варіанти** `… [або …?]` —
+залиште правильний (подивіться на фото). Результат — чернетка, яку треба перевірити.
 
 ### Паспорт ↔ DS-160
 
@@ -52,7 +56,7 @@ shows mismatches. No network access, ever.*
 
 ### Встановлення на Windows
 
-1. Запустіть `zvirka-setup-0.2.0.exe`. Права адміністратора не потрібні.
+1. Запустіть `zvirka-setup-0.3.0.exe` (~3 ГБ — разом з моделлю ШІ). Права адміністратора не потрібні.
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
 3. Перевірка встановлення: меню Пуск → «Перевірити встановлення (самоперевірка)» — має
@@ -66,7 +70,8 @@ uv run pytest                    # full test suite (~45 s)
 uv run python -m passcheck       # launch the GUI
 uv run python -m passcheck --self-test
 uv run python -m passcheck check --passport P.jpg --ds160 page1.png page2.png
-uv run python -m passcheck handwriting page1.jpg page2.jpg --out text.docx
+uv run python -m passcheck handwriting page1.jpg page2.jpg --out text.docx [--ai]
+uv run python scripts/fetch_vlm_assets.py --from-dir .models   # stage AI model for a build
 uv run python scripts/make_fixtures.py   # re-render synthetic test fixtures (uses macOS fonts)
 ```
 
@@ -126,6 +131,10 @@ Decisions from the spike:
   `scripts/build_uk_words.py` from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)
   (uk, OpenSubtitles 2018; data **CC BY-SA 4.0**, code MIT) plus КАТОТТГ place names and common
   Ukrainian given names / patronymics.
+- **Offline AI handwriting model:** Qwen3-VL-4B-Instruct (Q4_K_M GGUF, **Apache-2.0**, Alibaba Qwen),
+  run by [llama.cpp](https://github.com/ggml-org/llama.cpp) b12774 (**MIT**) with `--offline`.
+  Not stored in git: `scripts/fetch_vlm_assets.py` downloads the files at build time from the
+  official sources pinned in `packaging/vlm_assets.json` and verifies their SHA-256.
 - **Handwriting test sample:** rendered with the Caveat font (SIL OFL), fictional text.
 - **Test passport specimen:** public domain, Wikimedia Commons
   ("Ukrainian biometric passport data page.jpg").

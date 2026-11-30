@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QTextCursor, QTextFormat
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -35,6 +35,7 @@ class HandwritingPage(QWidget):
         super().__init__(parent)
         self.engine = engine
         self._worker: HandwritingWorker | None = None
+        self._running_ai = False
 
         # --- left: page photos
         self.zone = ImageZone(S.HW_ZONE_HINT, multi=True, thumb_size=QSize(240, 300))
@@ -45,11 +46,29 @@ class HandwritingPage(QWidget):
         self.run_btn = QPushButton(S.HW_RUN)
         self.run_btn.setObjectName("CheckButton")
         self.run_btn.clicked.connect(self.run)
+        from ..vlm import locate
+
+        self.ai_runtime = locate()
+        self.ai_btn = QPushButton(S.HW_RUN_AI)
+        self.ai_btn.setObjectName("DeepScanButton")
+        self.ai_btn.setToolTip(S.HW_RUN_AI_TOOLTIP)
+        self.ai_btn.clicked.connect(lambda: self.run(ai=True))
+        self.ai_btn.setVisible(self.ai_runtime is not None)
+        self.cancel_btn = QPushButton(S.HW_CANCEL)
+        self.cancel_btn.clicked.connect(self.cancel)
+        self.cancel_btn.setVisible(False)
+        self._elapsed = QElapsedTimer()
+        self._ticker = QTimer(self)
+        self._ticker.setInterval(1000)
+        self._ticker.timeout.connect(self._tick)
+        self._ai_status = ""
         left_box = QGroupBox(S.HW_PHOTOS_TITLE)
         ll = QVBoxLayout(left_box)
         ll.addWidget(self.zone, 1)
         ll.addWidget(self.spellfix)
         ll.addWidget(self.run_btn)
+        ll.addWidget(self.ai_btn)
+        ll.addWidget(self.cancel_btn)
 
         # --- right: editable result
         self.editor = QPlainTextEdit()
@@ -103,7 +122,11 @@ class HandwritingPage(QWidget):
             self.run_btn.setText(S.HW_RUNNING)
         else:
             self.run_btn.setText(S.HW_RUN)
-        self.run_btn.setEnabled(self.engine is not None and not running and bool(self.zone.images))
+        ready = self.engine is not None and not running and bool(self.zone.images)
+        self.run_btn.setEnabled(ready)
+        self.ai_btn.setEnabled(ready)
+        self.cancel_btn.setVisible(running and self._running_ai)
+        self.editor.setReadOnly(running)
         has_text = bool(self.editor.toPlainText().strip())
         for b in (self.save_docx_btn, self.save_txt_btn, self.copy_btn):
             b.setEnabled(has_text and not running)
@@ -118,16 +141,46 @@ class HandwritingPage(QWidget):
 
     # ---------------------------------------------------------------- recognition
 
-    def run(self) -> None:
-        if not self.run_btn.isEnabled():
+    def run(self, ai: bool = False) -> None:
+        if not self.run_btn.isEnabled() or (ai and self.ai_runtime is None):
             return
-        self.info.setText(S.HW_INFO_RUNNING)
-        self._worker = HandwritingWorker(self.engine, self.zone.images, self.spellfix.isChecked())
+        self._running_ai = ai
+        self.info.setText(S.HW_INFO_RUNNING_AI_START if ai else S.HW_INFO_RUNNING)
+        self._worker = HandwritingWorker(
+            self.engine, self.zone.images, self.spellfix.isChecked(),
+            ai_runtime=self.ai_runtime if ai else None,
+        )  # fmt: skip
         self._worker.finished_ok.connect(self._show)
         self._worker.failed.connect(self._failed)
+        self._worker.cancelled.connect(self._cancelled)
+        self._worker.progress.connect(self._progress)
         self._worker.finished.connect(self._done)
+        if ai:
+            self.editor.clear()
+            self.editor.setExtraSelections([])
+            self._elapsed.start()
+            self._ai_status = S.HW_INFO_RUNNING_AI.format(page=1, pages=len(self.zone.images))
+            self._ticker.start()
         self._update_buttons()
         self._worker.start()
+
+    def _progress(self, page: int, pages: int, text: str) -> None:
+        self._ai_status = S.HW_INFO_RUNNING_AI.format(page=page + 1, pages=pages)
+        self.editor.setPlainText(text)
+        self.editor.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _tick(self) -> None:
+        secs = self._elapsed.elapsed() // 1000
+        self.info.setText(f"{self._ai_status}  ⏱ {secs // 60}:{secs % 60:02d}")
+
+    def cancel(self) -> None:
+        if self._worker is not None:
+            self._worker.cancel_event.set()
+            self.info.setText(S.HW_INFO_CANCELLING)
+
+    def _cancelled(self) -> None:
+        self.editor.clear()
+        self.info.setText(S.HW_INFO_CANCELLED)
 
     def _show(self, result) -> None:
         if result.empty:
@@ -167,13 +220,16 @@ class HandwritingPage(QWidget):
         QMessageBox.warning(self, S.APP_NAME, f"{S.ERROR_UNEXPECTED} ({error_type})")
 
     def _done(self) -> None:
+        self._ticker.stop()
         if self._worker is not None:
             self._worker.deleteLater()
         self._worker = None
+        self._running_ai = False
         self._update_buttons()
 
     def wait_for_worker(self) -> None:
         if self._worker is not None:
+            self._worker.cancel_event.set()  # closing the window stops a long AI run
             self._worker.wait(30000)
 
     # ---------------------------------------------------------------- output

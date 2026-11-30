@@ -17,6 +17,13 @@ datas = [
     (str(PKG / "data"), "passcheck/data"),  # Ukrainian places gazetteer
     (str(PKG / "ui" / "assets"), "passcheck/ui/assets"),  # window icon
 ]
+# Offline AI handwriting model + llama.cpp runtime (fetched & checksum-verified by
+# scripts/fetch_vlm_assets.py before the build; optional so dev builds work without it).
+VLM = ROOT / "packaging" / "vlm"
+if (VLM / "models").is_dir():
+    datas.append((str(VLM / "models"), "passcheck/vlm/models"))
+if (VLM / "bin").is_dir():
+    datas.append((str(VLM / "bin"), "passcheck/vlm/bin"))
 ICON = str(ROOT / "packaging" / ("zvirka.ico" if sys.platform == "win32" else "zvirka.icns"))
 datas += collect_data_files("pycountry")
 datas += collect_data_files("docx")  # python-docx default template (Word export)

@@ -13,3 +13,7 @@ build/
 dist/
 *.egg-info/
 .DS_Store
+
+# Local AI model files (large, downloaded separately)
+.models/
+packaging/vlm/

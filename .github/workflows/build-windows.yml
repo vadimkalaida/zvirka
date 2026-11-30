@@ -24,17 +24,37 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+      - name: Cache AI model + llama.cpp runtime
+        uses: actions/cache@v4
+        with:
+          path: packaging/vlm
+          key: vlm-${{ hashFiles('packaging/vlm_assets.json') }}
+
+      - name: Fetch AI model + llama.cpp (checksum-verified)
+        run: uv run python scripts/fetch_vlm_assets.py --windows-runtime
+
       - name: Build app (PyInstaller)
         run: uv run pyinstaller packaging/passcheck.spec --noconfirm --distpath build/dist --workpath build/work
 
       - name: Self-test the built app
         run: build\dist\zvirka\zvirka-cli.exe --self-test
 
+      - name: AI handwriting smoke test (built app, offline flag)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $out = & build\dist\zvirka\zvirka-cli.exe handwriting tests\fixtures\handwriting_sample.png --ai
+          $out
+          if (-not ($out -match "Шевченка")) { throw "AI handwriting output does not contain expected text" }
+
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\installer.iss
+          choco upgrade innosetup -y --no-progress   # 6.5.2+ needed for a >2 GB single installer
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc.FullName packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
       - uses: actions/upload-artifact@v4
         with:
