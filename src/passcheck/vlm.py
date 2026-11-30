@@ -103,6 +103,10 @@ class Cancelled(Exception):
     pass
 
 
+class CrashedError(RuntimeError):
+    """llama.cpp exited abnormally without producing any text."""
+
+
 def transcribe(
     runtime: Runtime,
     image: np.ndarray,
@@ -110,7 +114,19 @@ def transcribe(
     cancel: threading.Event | None = None,
     threads: int | None = None,
 ) -> str:
-    """Run the model on one (prepared) page image; returns the transcribed text."""
+    """Run the model on one (prepared) page image; returns the transcribed text.
+
+    A crash that produced no text is retried once (the Windows build crashes now and then).
+    """
+    try:
+        return _transcribe_once(runtime, image, on_text, cancel, threads)
+    except CrashedError:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled from None
+        return _transcribe_once(runtime, image, on_text, cancel, threads)
+
+
+def _transcribe_once(runtime, image, on_text, cancel, threads) -> str:
     tmp = Path(tempfile.mkdtemp(prefix="zvirka-"))
     try:
         img_path = tmp / "page.png"
@@ -162,9 +178,13 @@ def transcribe(
             proc.wait()
             raise
         proc.wait()
-        if proc.returncode != 0:
-            raise RuntimeError(f"llama.cpp exited with code {proc.returncode}")
-        return clean_output(b"".join(chunks).decode("utf-8", errors="replace"))
+        text = clean_output(b"".join(chunks).decode("utf-8", errors="replace"))
+        # The Windows build of llama.cpp occasionally crashes while shutting down (heap
+        # corruption, 0xC0000374) after the whole text was printed. Keep what it produced; a
+        # crash with no text at all is a real failure.
+        if proc.returncode != 0 and not text.strip():
+            raise CrashedError(f"llama.cpp exited with code {proc.returncode}")
+        return text
     finally:
         shutil.rmtree(tmp, ignore_errors=True)  # never leave the client's page on disk
 

@@ -96,7 +96,13 @@ img=""
 while [ $# -gt 0 ]; do [ "$1" = "--image" ] && img="$2"; shift; done
 [ -f "$img" ] || { echo "no image"; exit 4; }
 echo "$img" > "$FAKE_SEEN"
+echo run >> "$FAKE_SEEN.runs"
+if [ -n "${FAKE_CRASH_SILENT:-}" ] && [ ! -f "$FAKE_CRASH_SILENT" ]; then
+  [ -n "${FAKE_CRASH_ALWAYS:-}" ] || touch "$FAKE_CRASH_SILENT"
+  exit 134  # crashed before printing anything
+fi
 printf 'Прізвище: Іваненко\n'; sleep 0.2; printf 'Так\n'; sleep "${FAKE_SLEEP:-0}"
+exit "${FAKE_EXIT:-0}"
 """
 
 
@@ -132,6 +138,33 @@ def test_transcribe_cancel(fake_runtime, monkeypatch):
         vlm.transcribe(runtime, np.full((50, 50, 3), 255, np.uint8), cancel=cancel)
     seen = Path((tmp / "seen.txt").read_text().strip())
     assert not seen.parent.exists()
+
+
+@posix_only
+def test_crash_after_full_text_keeps_the_text(fake_runtime, monkeypatch):
+    # Windows llama.cpp sometimes dies with heap corruption while shutting down
+    runtime, tmp = fake_runtime
+    monkeypatch.setenv("FAKE_EXIT", "134")
+    assert vlm.transcribe(runtime, np.full((50, 50, 3), 255, np.uint8)) == "Прізвище: Іваненко\nТак"
+
+
+@posix_only
+def test_crash_without_text_is_retried_once(fake_runtime, monkeypatch):
+    runtime, tmp = fake_runtime
+    monkeypatch.setenv("FAKE_CRASH_SILENT", str(tmp / "crashed"))
+    assert vlm.transcribe(runtime, np.full((50, 50, 3), 255, np.uint8)) == "Прізвище: Іваненко\nТак"
+    assert (tmp / "seen.txt.runs").read_text().count("run") == 2
+    assert not Path((tmp / "seen.txt").read_text().strip()).parent.exists()
+
+
+@posix_only
+def test_repeated_crash_without_text_is_an_error(fake_runtime, monkeypatch):
+    runtime, tmp = fake_runtime
+    monkeypatch.setenv("FAKE_CRASH_SILENT", str(tmp / "crashed"))
+    monkeypatch.setenv("FAKE_CRASH_ALWAYS", "1")
+    with pytest.raises(vlm.CrashedError):
+        vlm.transcribe(runtime, np.full((50, 50, 3), 255, np.uint8))
+    assert (tmp / "seen.txt.runs").read_text().count("run") == 2
 
 
 def test_locate_returns_none_without_model(tmp_path, monkeypatch):
