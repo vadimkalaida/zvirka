@@ -100,7 +100,48 @@ SPECIMEN_PASSPORT = [
 ]
 
 
+def td1_lines(state, number, birth, sex, expiry, nationality, surname, given) -> list[str]:
+    import sys
+
+    sys.path.insert(0, str(OUT.parent.parent / "src"))
+    from passcheck.mrz import check_digit
+
+    l1 = f"ID{state}{number}{check_digit(number)}".ljust(30, "<")
+    l2_core = f"{birth}{check_digit(birth)}{sex}{expiry}{check_digit(expiry)}{nationality}"
+    l2_core = l2_core.ljust(29, "<")
+    composite = check_digit(l1[5:30] + l2_core[0:7] + l2_core[8:15] + l2_core[18:29])
+    l2 = l2_core + str(composite)
+    l3 = f"{surname}<<{given.replace(' ', '<')}".ljust(30, "<")
+    return [l1, l2, l3]
+
+
+def render_id_card(path: Path) -> None:
+    """Fictional Polish-style ID card (TD1) with a valid 3-line MRZ."""
+    mono = ImageFont.truetype("/System/Library/Fonts/Supplemental/Courier New Bold.ttf", 46)
+    font = ImageFont.truetype(FONT, 26)
+    img = Image.new("RGB", (1000, 640), (236, 232, 240))
+    d = ImageDraw.Draw(img)
+    d.text((300, 30), "RZECZPOSPOLITA POLSKA", font=font, fill=(60, 30, 60))
+    d.text((300, 70), "DOWÓD OSOBISTY / IDENTITY CARD", font=font, fill=(60, 30, 60))
+    d.rectangle([40, 120, 260, 400], fill=(200, 200, 205))
+    rows = [("NAZWISKO / SURNAME", "KOWALSKA"), ("IMIONA / GIVEN NAMES", "ANNA"),
+            ("DATA URODZENIA / DATE OF BIRTH", "12.03.1990")]  # fmt: skip
+    y = 130
+    for label, value in rows:
+        d.text((300, y), label, font=ImageFont.truetype(FONT, 18), fill=(110, 90, 110))
+        d.text((300, y + 24), value, font=font, fill=(20, 20, 20))
+        y += 80
+    lines = td1_lines("POL", "ABC523456", "900312", "F", "330101", "POL", "KOWALSKA", "ANNA")
+    y = 440
+    for line in lines:
+        d.text((40, y), line, font=mono, fill=(10, 10, 10))
+        y += 58
+    img.save(path)
+    print("wrote", path.relative_to(OUT.parent.parent), lines)
+
+
 def main() -> None:
+    render_id_card(OUT / "pol_id_card_synthetic.png")
     render(SPECIMEN_PERSONAL, OUT / "ds160_specimen_personal.png")
     render(
         SPECIMEN_PASSPORT,

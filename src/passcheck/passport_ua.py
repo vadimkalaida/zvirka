@@ -1,0 +1,256 @@
+"""Ukrainian international passport data page (VIZ) reader.
+
+Finds values by their bilingual labels ("Дата видачі/ Date of issue") and takes the text printed
+directly below. Fields here have no check digits, so confidence comes from cross-checks:
+  * Cyrillic name  -> official transliteration must equal the (check-protected) MRZ name
+  * issue date     -> must be exactly 10 (adult) or 4 (child) years before the MRZ expiry
+  * authority code -> exactly 4 digits, confident OCR
+A failed cross-check lowers confidence (-> "check by eye"); it never substitutes a value.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date
+
+from rapidfuzz import fuzz
+
+from .imaging import crop_box
+from .models import Confidence, FieldId, FieldValue, Reason, Source
+from .normalize import (
+    format_date,
+    norm_authority,
+    norm_cyrillic_name,
+    norm_doc_number,
+    norm_latin_name,
+    parse_passport_date,
+    transliterate_ua,
+)
+
+ANCHORS = {
+    "surname": "surname",
+    "given": "given names",
+    "birth": "date of birth",
+    "sex": "sex",
+    "place": "place of birth",
+    "issue": "date of issue",
+    "authority": "authority",
+    "expiry": "date of expiry",
+    "number": "passport no",
+}
+
+# Lower-case Cyrillic glyphs that look like Latin ones in the italic English label text.
+_LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁ", "aeopcyxknitmrijd")
+_OCR_CONF_MIN = 0.8
+
+
+def _label_fold(s: str) -> str:
+    return re.sub(r"\s+", " ", s.lower().translate(_LABEL_FOLD))
+
+
+@dataclass
+class _Anchor:
+    line: object
+    x: float  # estimated x where the anchor label starts
+
+
+def find_anchor(lines, key: str) -> _Anchor | None:
+    target = ANCHORS[key]
+    best = None
+    for ln in lines:
+        folded = _label_fold(ln.text)
+        if len(folded) < len(target) - 1:
+            continue  # partial_ratio would match a 1-letter fragment inside the label at 100%
+        if target not in folded and fuzz.partial_ratio(target, folded) < 88:
+            continue
+        if key == "birth" and "place" in folded and "date" not in folded:
+            continue
+        if key == "sex" and ("birth" in folded and "/" in folded and "sex" not in folded):
+            continue
+        x = _anchor_x(ln, folded, target)
+        score = fuzz.partial_ratio(target, folded)
+        if best is None or score > best[0]:
+            best = (score, _Anchor(ln, x))
+    return best[1] if best else None
+
+
+def _anchor_x(line, folded: str, target: str) -> float:
+    """x where the bilingual label holding `target` starts.
+
+    Usually one label per OCR line -> the line's x0. When OCR merged two labels into one line
+    ("Код держави/Country code Номер паспорта/Passport No."), estimate proportionally: the
+    Ukrainian half precedes the English anchor by roughly the anchor's own length.
+    """
+    labels_in_line = folded.count("/")
+    if labels_in_line <= 1:
+        return line.x0
+    pos = folded.find(target)
+    if pos < 0:
+        aligned = fuzz.partial_ratio_alignment(target, folded)
+        pos = aligned.dest_start if aligned else 0
+    start = max(0, pos - len(target) - 2)
+    return line.x0 + (line.x1 - line.x0) * start / max(1, len(folded))
+
+
+def value_below(lines, anchor: _Anchor):
+    """Nearest OCR line directly below the anchor, starting near the anchor's x."""
+    a = anchor.line
+    h = a.height
+    best = None
+    for ln in lines:
+        if ln is a:
+            continue
+        dy = ln.y0 - a.y1
+        if not (-0.4 * h <= dy <= 2.2 * h):
+            continue
+        dx = abs(ln.x0 - anchor.x)
+        if dx > 2.5 * h:
+            continue
+        if _label_fold(ln.text).count("/") and any(
+            t in _label_fold(ln.text) for t in ANCHORS.values()
+        ):
+            continue  # another label line, not a value
+        key = (dy + dx * 0.5, dx)
+        if best is None or key < best[0]:
+            best = (key, ln)
+    return best[1] if best else None
+
+
+def _split_bilingual(text: str) -> tuple[str, str]:
+    """`ТКАЧЕНКО/TKACHENKO` -> (Cyrillic, Latin)."""
+    left, sep, right = text.partition("/")
+    return (left.strip(), right.strip()) if sep else (text.strip(), "")
+
+
+def _reread_cyrillic(engine, image, line) -> str | None:
+    """Re-recognize just the part of a `CYR/LAT` value line left of the slash."""
+    if engine is None or image is None or "/" not in line.text:
+        return None
+    frac = line.text.index("/") / max(1, len(line.text))
+    x_cut = line.x0 + (line.x1 - line.x0) * frac
+    crop = crop_box(image, (line.x0, line.y0, x_cut, line.y1), pad=0.2)
+    if crop.size == 0:
+        return None
+    text, _ = engine.recognize([crop], "eslav")[0]
+    return text.strip(" /")
+
+
+@dataclass
+class DataPage:
+    fields: dict[FieldId, FieldValue]
+    latin_surname: str | None = None
+    latin_given: str | None = None
+    doc_number: str | None = None
+
+
+def read_data_page(
+    lines,
+    mrz_surname: str | None = None,
+    mrz_given: str | None = None,
+    mrz_expiry: date | None = None,
+    engine=None,
+    image=None,
+    today: date | None = None,
+) -> DataPage:
+    out: dict[FieldId, FieldValue] = {}
+    page = DataPage(out)
+
+    def value(key: str):
+        anchor = find_anchor(lines, key)
+        return value_below(lines, anchor) if anchor else None
+
+    # --- names (Cyrillic for the DS-160 native-name field; Latin as a second sighting)
+    sur_line, giv_line = value("surname"), value("given")
+    if sur_line is not None:
+        cyr_s, lat_s = _split_bilingual(sur_line.text)
+        page.latin_surname = norm_latin_name(lat_s) or None
+    if giv_line is not None:
+        cyr_g, lat_g = _split_bilingual(giv_line.text)
+        page.latin_given = norm_latin_name(lat_g) or None
+    if sur_line is not None and giv_line is not None:
+        native = _native_name(cyr_s, cyr_g, mrz_surname, mrz_given)
+        if native.confidence is not Confidence.HIGH:
+            alt_s = _reread_cyrillic(engine, image, sur_line) or cyr_s
+            alt_g = _reread_cyrillic(engine, image, giv_line) or cyr_g
+            alt = _native_name(alt_s, alt_g, mrz_surname, mrz_given)
+            if alt.confidence is Confidence.HIGH:
+                native = alt
+        out[FieldId.NATIVE_NAME] = native
+
+    # --- passport number printed top-right (second sighting for the MRZ number)
+    num_line = value("number")
+    if num_line is not None:
+        page.doc_number = norm_doc_number(num_line.text) or None
+
+    # --- issue date (cross-checked against MRZ expiry)
+    issue_line = value("issue")
+    if issue_line is not None:
+        issued = parse_passport_date(issue_line.text, "issue", today, mrz_expiry)
+        if issued is None:
+            out[FieldId.ISSUE_DATE] = FieldValue(issue_line.text, Confidence.LOW, Source.DATA_PAGE)
+        else:
+            consistent = mrz_expiry is not None and _validity_ok(issued, mrz_expiry)
+            conf = (
+                Confidence.HIGH
+                if consistent and issue_line.confidence >= _OCR_CONF_MIN
+                else Confidence.LOW
+            )
+            out[FieldId.ISSUE_DATE] = FieldValue(format_date(issued), conf, Source.DATA_PAGE)
+
+    # --- authority code (4 digits)
+    auth_line = value("authority")
+    if auth_line is not None:
+        code = norm_authority(_digits_if_four(auth_line.text))
+        if code and auth_line.confidence >= _OCR_CONF_MIN:
+            out[FieldId.AUTHORITY] = FieldValue(code, Confidence.HIGH, Source.DATA_PAGE)
+        else:
+            out[FieldId.AUTHORITY] = FieldValue(
+                code or auth_line.text.strip(), Confidence.LOW, Source.DATA_PAGE
+            )
+
+    # --- place of birth (usually region/city + country code, Cyrillic)
+    place_line = value("place")
+    if place_line is not None:
+        cyr, _ = _split_bilingual(place_line.text)
+        text = norm_cyrillic_place(cyr)
+        note = Reason.PLACE_REGION_ONLY if "ОБЛ" in text else None
+        conf = Confidence.HIGH if place_line.confidence >= _OCR_CONF_MIN else Confidence.LOW
+        out[FieldId.PLACE_OF_BIRTH] = FieldValue(text, conf, Source.DATA_PAGE, note)
+    return page
+
+
+def _native_name(cyr_s: str, cyr_g: str, mrz_s: str | None, mrz_g: str | None) -> FieldValue:
+    s, g = norm_cyrillic_name(cyr_s), norm_cyrillic_name(cyr_g)
+    display = f"{s} {g}".strip()
+    consistent = (
+        bool(mrz_s and mrz_g)
+        and transliterate_ua(s) == (mrz_s or "").replace("<", " ").strip()
+        and transliterate_ua(g) == (mrz_g or "").strip()
+    )
+    return FieldValue(display, Confidence.HIGH if consistent else Confidence.LOW, Source.DATA_PAGE)
+
+
+def _validity_ok(issued: date, expiry: date) -> bool:
+    for years in (10, 4):
+        try:
+            if issued.replace(year=issued.year + years) == expiry:
+                return True
+        except ValueError:  # 29 Feb
+            continue
+    return False
+
+
+def _digits_if_four(text: str) -> str:
+    t = re.sub(r"\s", "", text)
+    if len(t) == 4:
+        return t.translate(str.maketrans("OoIlZSB", "0011258"))
+    return t
+
+
+def norm_cyrillic_place(s: str) -> str:
+    from .normalize import fold_to_cyrillic
+
+    s = fold_to_cyrillic(s)
+    s = re.sub(r"[^А-ЯҐЄІЇЬ'.\- ]", "", s)
+    return re.sub(r"\s+", " ", s).strip(" .")
