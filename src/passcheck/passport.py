@@ -26,6 +26,24 @@ def read_passport(engine, image, today: date | None = None, deep: bool = False) 
     return record
 
 
+def merge_sex(mrz: FieldValue, printed: FieldValue) -> FieldValue:
+    """MRZ letter + printed "Ж/F": agreement makes it certain, a disagreement makes it a check.
+
+    The MRZ sex letter has no check digit, so the printed field is its only second sighting.
+    """
+    mrz_sure = mrz.confidence is Confidence.HIGH
+    if mrz.text == printed.text:
+        sure = mrz_sure or printed.confidence is Confidence.HIGH
+        return FieldValue(mrz.text, Confidence.HIGH if sure else Confidence.LOW, Source.MRZ)
+    if mrz.text == "X" and mrz_sure:
+        return mrz  # "<" (unspecified) in the MRZ is what the document officially says
+    if mrz.text in ("M", "F"):
+        # A clearly read MRZ letter is kept but flagged; a guessed one that the page
+        # contradicts is no reading at all.
+        return FieldValue(mrz.text if mrz_sure else "?", Confidence.LOW, Source.MRZ)
+    return FieldValue(printed.text, printed.confidence, Source.DATA_PAGE)  # MRZ letter unreadable
+
+
 def assemble(engine, lines, img, reading, today) -> PassportRecord:
     """Build a PassportRecord from one OCR pass over one (already upright) image."""
     record = PassportRecord()
@@ -63,6 +81,10 @@ def assemble(engine, lines, img, reading, today) -> PassportRecord:
             res.doc_number, page, page_text_tokens
         )
         record.fields.update(to_fields(res, names_confirmed, number_confirmed))
+        if page is not None and FieldId.SEX in page.fields:
+            record.fields[FieldId.SEX] = merge_sex(
+                record.fields[FieldId.SEX], page.fields.pop(FieldId.SEX)
+            )
         if page is not None:
             record.ukrainian_data_page = True
             if (surname, given) != (res.surname, res.given_names):

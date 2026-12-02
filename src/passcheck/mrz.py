@@ -148,6 +148,7 @@ class MrzResult:
     expiry_date: date | None
     checks: dict[str, bool] = field(default_factory=dict)
     name_truncated: bool = False
+    sex_guessed: bool = False  # sex letter was a look-alike (E read for F): likely, not certain
 
     @property
     def valid_count(self) -> int:
@@ -252,6 +253,9 @@ def parse_lines(lines: list[str], doc_format: str, today: date | None = None) ->
     return best
 
 
+_SEX_LOOKALIKES = {"E": "F", "P": "F", "H": "M", "N": "M"}
+
+
 def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
     if fmt in ("TD3", "TD2"):
         l1, l2 = lines
@@ -307,6 +311,10 @@ def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
         }
 
     sex = {"0": "<"}.get(sex, sex)
+    # Only M, F or < can stand here and no check digit protects it. OCR often drops the bottom
+    # stroke of F (-> E) on blurry photos; such a letter is a likely reading, never a certain one.
+    sex_guessed = sex not in "MF<" and sex in _SEX_LOOKALIKES
+    sex = _SEX_LOOKALIKES.get(sex, sex)
     return MrzResult(
         doc_format=fmt,
         lines=lines,
@@ -317,10 +325,11 @@ def _parse_fitted(lines: list[str], fmt: str, today: date | None) -> MrzResult:
         doc_number=number.replace("<", ""),
         nationality=nationality.replace("<", ""),
         birth_date=parse_mrz_date(dob, "birth", today),
-        sex=sex if sex in "MF<" else "?",
+        sex=sex if len(sex) == 1 and sex in "MF<" else "?",
         expiry_date=parse_mrz_date(exp, "expiry", today),
         checks=checks,
         name_truncated=truncated,
+        sex_guessed=sex_guessed,
     )
 
 
@@ -436,7 +445,9 @@ def to_fields(
         )
     else:
         out[FieldId.EXPIRY_DATE] = FieldValue("?", Confidence.FAILED, Source.MRZ)
-    sex_conf = Confidence.HIGH if res.sex in ("M", "F", "<") else Confidence.LOW
+    sex_conf = (
+        Confidence.HIGH if res.sex in ("M", "F", "<") and not res.sex_guessed else Confidence.LOW
+    )
     out[FieldId.SEX] = FieldValue(res.sex if res.sex != "<" else "X", sex_conf, Source.MRZ)
     for fid, code in ((FieldId.NATIONALITY, res.nationality),
                       (FieldId.ISSUING_COUNTRY, res.issuing_state)):  # fmt: skip

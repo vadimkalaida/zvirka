@@ -248,3 +248,20 @@ def test_unreadable_passport_gives_error_verdict_and_no_rows():  # covers AE5
 def test_empty_ds160_gives_error_verdict():
     res = compare(Ds160Record(), ua_passport())
     assert res.verdict is Verdict.NO_DS160_FIELDS
+
+
+def test_sex_forms_written_differently_match():
+    # passport "F" (MRZ) / "Ж/F" (page) vs DS-160 "FEMALE", "Female", "F"
+    for ds_value in ("FEMALE", "Female", "F"):
+        r = row(compare(ds160(**{FieldId.SEX: ds_value}), ua_passport()), FieldId.SEX)
+        assert r.status is Status.MATCH, ds_value
+    pp = ua_passport(**{FieldId.SEX: fv("M")})
+    assert row(compare(ds160(**{FieldId.SEX: "MALE"}), pp), FieldId.SEX).status is Status.MATCH
+    assert row(compare(ds160(), pp), FieldId.SEX).status is Status.MISMATCH
+
+
+def test_guessed_sex_letter_matches_or_asks_but_never_alarms():
+    pp = ua_passport(**{FieldId.SEX: fv("F", L)})  # MRZ "E" read as a likely F
+    assert row(compare(ds160(), pp), FieldId.SEX).status is Status.MATCH
+    male = ds160(**{FieldId.SEX: "MALE"})
+    assert row(compare(male, pp), FieldId.SEX).status is Status.CHECK

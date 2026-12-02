@@ -254,6 +254,14 @@ def read_data_page(
     if native is not None:
         out[FieldId.NATIVE_NAME] = native
 
+    # --- sex, printed as "Ж/F" or "Ч/M" (second sighting for the MRZ letter)
+    sex_line = value("sex") or (_sex_by_content(lines) if mrz_expiry is not None else None)
+    if sex_line is not None:
+        sex, both_halves = printed_sex(sex_line.text)
+        if sex is not None:
+            conf = Confidence.HIGH if both_halves else Confidence.LOW
+            out[FieldId.SEX] = FieldValue(sex, conf, Source.DATA_PAGE)
+
     # --- passport number printed top-right (second sighting for the MRZ number)
     num_line = value("number")
     if num_line is not None:
@@ -302,6 +310,37 @@ def read_data_page(
         conf = Confidence.HIGH if place_line.confidence >= _OCR_CONF_MIN else Confidence.LOW
         out[FieldId.PLACE_OF_BIRTH] = FieldValue(text, conf, Source.DATA_PAGE)
     return page
+
+
+# Ukrainian half -> sex. The recognizer reads the Cyrillic Ж as K/X now and then (measured on
+# the official specimen photo: "K/F").
+_SEX_UA = {"Ж": "F", "K": "F", "К": "F", "X": "F", "Х": "F", "Ч": "M"}
+_SEX_EN = {"F": "F", "E": "F", "M": "M"}
+_SEX_PRINTED = re.compile(r"^\s*([ЖЧKКXХ])\s*/\s*([FEM])\s*$", re.IGNORECASE)
+
+
+def printed_sex(text: str) -> tuple[str | None, bool]:
+    """'Ж/F' -> ('F', True). The second value says whether both halves were read and agree;
+    with only one readable half the result is a likely reading, not a certain one."""
+    text = (text or "").strip().upper()
+    m = _SEX_PRINTED.match(text)
+    if m:
+        ua, en = _SEX_UA.get(m.group(1)), _SEX_EN.get(m.group(2))
+        if ua == en:
+            return ua, True
+        return None, False  # halves disagree: no reading at all
+    if "/" in text:
+        ua_half, _, en_half = text.partition("/")
+        ua, en = _SEX_UA.get(ua_half.strip()), _SEX_EN.get(en_half.strip())
+        if (ua is None) != (en is None):
+            return ua or en, False
+    return None, False
+
+
+def _sex_by_content(lines):
+    """No label found: the only short 'Ж/F'-shaped line on the page."""
+    hits = [ln for ln in lines if _SEX_PRINTED.match(ln.text.strip().upper())]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _same_latin(a: str | None, b: str | None) -> bool:

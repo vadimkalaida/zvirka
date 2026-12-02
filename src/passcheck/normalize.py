@@ -219,7 +219,14 @@ def norm_sex(s: str) -> str | None:
         s = s.split("/")[-1].strip()
     if s in _SEX:
         return _SEX[s]
-    return _SEX.get(fold_to_latin(s))
+    if (latin := fold_to_latin(s)) in _SEX:
+        return _SEX[latin]
+    word = fold_to_cyrillic(s)  # Ukrainian words: "жіноча", "Жін.", "чоловіча", "чол."
+    if word.startswith(("ЖІН", "ЖИН", "ЖЕН")):
+        return "F"
+    if word.startswith("ЧОЛ"):
+        return "M"
+    return None
 
 
 # ---------------------------------------------------------------- simple field forms
