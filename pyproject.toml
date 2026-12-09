@@ -1,6 +1,6 @@
 [project]
 name = "passcheck"
-version = "0.3.1"
+version = "0.3.2"
 description = "Offline checker: DS-160 data vs passport/ID (Ukrainian UI)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

@@ -7,7 +7,7 @@
 #endif
 
 #define AppName "Звірка"
-#define AppVersion "0.3.1"
+#define AppVersion "0.3.2"
 #define AppExe "Zvirka.exe"
 
 [Setup]
