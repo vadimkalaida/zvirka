@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  # TEMPORARY one-off: rebuild 0.3.2 on 2026-12-10 08:07 Kyiv, after the Actions storage quota
+  # is recalculated. Remove this afterwards (it would otherwise fire again every 10 December).
+  schedule:
+    - cron: "7 6 10 12 *"
 
 jobs:
   build:
