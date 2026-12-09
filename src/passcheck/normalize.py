@@ -146,9 +146,14 @@ def fold_to_cyrillic(s: str) -> str:
     return "".join(out)
 
 
+# Cyrillic glyphs the recognizer emits inside Latin words with no exact twin above (measured:
+# "ДОRОSНЕNКО"-style readings of a printed Latin name starting with D).
+_LAT_EXTRA = {"Д": "D"}
+
+
 def fold_to_latin(s: str) -> str:
     """For fields that must be Latin: map Cyrillic look-alikes to Latin."""
-    return "".join(_CYR_TO_LAT.get(ch, ch) for ch in _clean(s))
+    return "".join(_CYR_TO_LAT.get(ch) or _LAT_EXTRA.get(ch, ch) for ch in _clean(s))
 
 
 # ---------------------------------------------------------------- names

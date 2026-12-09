@@ -86,3 +86,14 @@ def test_merge_sex(mrz, printed, expected):
 )  # fmt: skip
 def test_norm_sex_accepts_english_and_ukrainian_forms(text, sex):
     assert norm_sex(text) == sex
+
+
+@pytest.mark.parametrize("text", ["4/M", "Ч/М", "4/М"])  # Ч read as a digit; Cyrillic М
+def test_printed_male_ocr_variants(text):
+    assert printed_sex(text) == ("M", True)
+
+
+# Measured on the official (female) specimen: Ж/F at lower resolutions and blur.
+@pytest.mark.parametrize("text", ["Ж/F", "ж/f", "K/F", "X/F", "Ж/Е", "Ж/Ё", "Ж/E"])
+def test_printed_female_ocr_variants(text):
+    assert printed_sex(text) == ("F", True)

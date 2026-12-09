@@ -183,3 +183,75 @@ def test_official_web_specimen_low_resolution(engine, fixture_image):
     assert f[FieldId.GIVEN_NAMES].confidence is Confidence.HIGH
     assert f[FieldId.NATIVE_NAME].text == "ТКАЧЕНКО МАР'ЯНА"
     assert f[FieldId.ISSUE_DATE].text == "25.09.2013"
+
+
+# ------------------------------------------------------------------ cropped page (no MRZ)
+# Real case: the client photographed only the data-page text — no portrait, no MRZ lines.
+# Everything printed on the page must still be read (as LOW: no check digits protect it).
+
+
+def cropped_lines(surname="ІВАНЕНКО/IVANENKO", sex="Ж/F", nationality="УКРАЇНА/UKRAINE",
+                  code="UKR"):  # fmt: skip
+    lines = [ln for ln in ua_lines(surname=surname) if ln.text not in ("Ж/F", "UKR")]
+    return lines + [
+        _l(code, 585, 140),
+        _l("Громадянство/ Nationality", 420, 320),
+        _l(nationality, 425, 350),
+        _l("Дата народження/ Date of birth", 420, 390),
+        _l("Запис №/ Record No.", 905, 390),
+        _l("17 ТРА/MAY 88", 425, 420),
+        _l("19880517-01234", 905, 420),
+        _l(sex, 425, 490),
+        _l("Дата закінчення строку дії/ Date of expiry", 420, 600),
+        _l("Підпис пред'явника/ Holder's signature", 905, 600),
+        _l("13 БЕР/MAR 36", 425, 630),
+    ]
+
+
+def _no_mrz(lines):
+    from passcheck.passport import assemble
+
+    return assemble(None, lines, None, None, TODAY)
+
+
+def test_cropped_page_reads_birth_expiry_nationality_and_issuing_country():
+    f = _no_mrz(cropped_lines()).fields
+    assert f[FieldId.BIRTH_DATE].text == "17.05.1988"
+    assert f[FieldId.EXPIRY_DATE].text == "13.03.2036"
+    assert f[FieldId.NATIONALITY].text == "UKR"
+    assert f[FieldId.ISSUING_COUNTRY].text == "UKR"
+    assert f[FieldId.SEX].text == "F"
+    assert f[FieldId.ISSUE_DATE].text == "13.03.2026"
+    assert all(v.confidence is Confidence.LOW for v in f.values())  # never a confident ✅
+
+
+def test_cropped_page_ocr_variants_from_real_photo():
+    """OCR output measured on a real cropped photo: Latin half of the name starts with a
+    Cyrillic Д, nationality in Latin look-alikes, «Ч/M» read as «4/M»."""
+    lines = cropped_lines(surname="ДОРОШЕНКО/ДОRОSНЕNКО", sex="4/M", nationality="YKPAЇHA/UKRAINE")
+    f = _no_mrz(lines).fields
+    assert f[FieldId.SURNAME].text == "DOROSHENKO"
+    assert f[FieldId.SEX].text == "M"
+    assert f[FieldId.NATIONALITY].text == "UKR"
+
+
+def test_cropped_page_issuing_country_when_code_unreadable():
+    # A Ukrainian data page is issued by Ukraine; the printed code is only a second sighting.
+    f = _no_mrz(cropped_lines(code="")).fields
+    assert f[FieldId.ISSUING_COUNTRY].text == "UKR"
+
+
+def test_mrz_values_are_not_replaced_by_printed_ones():
+    page = read_data_page(cropped_lines(), "IVANENKO", "OLENA", date(2036, 3, 13), today=TODAY)
+    for fid in (FieldId.BIRTH_DATE, FieldId.EXPIRY_DATE, FieldId.NATIONALITY,
+                FieldId.ISSUING_COUNTRY):  # fmt: skip
+        assert fid not in page.fields  # MRZ (check-digit protected) stays the source
+
+
+def test_number_label_cut_by_crop_with_latin_lookalikes_in_ukrainian_half():
+    # Real OCR output on a photo cropped at the right edge: "No." cut off, and the Ukrainian
+    # half read with Latin H/o/p. Neither half matched, so the number was never read.
+    lines = ua_lines()
+    lines[2] = _l("Hoмер pаспорта/Passрort", 905, 100)
+    page = read_data_page(lines, today=TODAY)
+    assert page.doc_number == "AB123456"

@@ -16,10 +16,13 @@ from datetime import date
 
 from rapidfuzz import fuzz
 
+from .countries import display_name, to_alpha3
 from .imaging import crop_box
 from .models import Confidence, FieldId, FieldValue, Source
 from .normalize import (
     correct_cyrillic_by_latin,
+    fold_to_cyrillic,
+    fold_to_latin,
     format_date,
     norm_authority,
     norm_cyrillic_name,
@@ -39,6 +42,8 @@ ANCHORS = {
     "authority": "authority",
     "expiry": "date of expiry",
     "number": "passport no",
+    "nationality": "nationality",
+    "country": "country code",
 }
 
 # Ukrainian half of each bilingual label: a second, independent way to find it. At lower
@@ -53,13 +58,18 @@ UA_ANCHORS = {
     "authority": "орган, що видав",
     "expiry": "дата закінчення",
     "number": "номер паспорта",
+    "nationality": "громадянство",
+    "country": "код держави",
 }
 
 # Lower-case Cyrillic glyphs that look like Latin ones in the italic English label text
 # (italic и ~ u, г ~ r, п ~ n).
 _LABEL_FOLD = str.maketrans("аеорсухкпітмгїјԁи", "aeopcyxknitmrijdu")
-# OCR swaps і/и/ї and щ/ш freely; no two labels differ only by these.
-_UA_FOLD = str.maketrans({"і": "и", "ї": "и", "щ": "ш", "’": "'", "ʼ": "'", "`": "'"})
+# OCR swaps і/и/ї and щ/ш freely; no two labels differ only by these. It also reads Cyrillic
+# label letters as their Latin look-alikes ("Hoмер pаспорта", measured), folded back here
+# (lower case, as the comparison is; "i" goes straight to "и" like і/ї).
+_UA_FOLD = str.maketrans({"і": "и", "ї": "и", "щ": "ш", "’": "'", "ʼ": "'", "`": "'",
+                          **dict(zip("aeopcyxkhmtbi", "аеорсухкнмтви", strict=True))})  # fmt: skip
 _OCR_CONF_MIN = 0.8
 _AUTHORITY_CONF_MIN = 0.95
 _ANCHOR_MIN_SCORE = 88
@@ -222,6 +232,12 @@ class DataPage:
     cyr_given: str | None = None
     sur_line: object = None
     giv_line: object = None
+    # Printed copies of what the MRZ also carries. Used only when there is no MRZ (photo
+    # cropped): with an MRZ, its check-digit-protected values stay the source.
+    birth: FieldValue | None = None
+    expiry: FieldValue | None = None
+    nationality: FieldValue | None = None
+    country_code: FieldValue | None = None
 
 
 def read_data_page(
@@ -267,6 +283,9 @@ def read_data_page(
     if num_line is not None:
         page.doc_number = norm_doc_number(num_line.text) or None
 
+    # --- printed copies of MRZ fields (birth, expiry, nationality, country code)
+    printed_expiry = _read_printed_copies(page, value, today)
+
     # --- issue date (cross-checked against MRZ expiry)
     # Content fallbacks only when the MRZ was read (it anchors which document this is).
     fallback = mrz_expiry is not None
@@ -274,7 +293,7 @@ def read_data_page(
         _issue_by_content(lines, mrz_birth, mrz_expiry, today) if fallback else None
     )
     if issue_line is not None:
-        issued = parse_passport_date(issue_line.text, "issue", today, mrz_expiry)
+        issued = parse_passport_date(issue_line.text, "issue", today, mrz_expiry or printed_expiry)
         if issued is None:
             out[FieldId.ISSUE_DATE] = FieldValue(issue_line.text, Confidence.LOW, Source.DATA_PAGE)
         else:
@@ -312,11 +331,47 @@ def read_data_page(
     return page
 
 
+def _read_printed_copies(page: DataPage, value, today) -> date | None:
+    """Fill page.birth/expiry/nationality/country_code from the printed page (all LOW: no
+    check digit protects them). Returns the printed expiry date, if read."""
+    low = lambda text: FieldValue(text, Confidence.LOW, Source.DATA_PAGE)  # noqa: E731
+    expiry = None
+    for key, attr in (("birth", "birth"), ("expiry", "expiry")):
+        line = value(key)
+        if line is None:
+            continue
+        d = parse_passport_date(line.text, key, today)
+        if d is not None:
+            setattr(page, attr, low(format_date(d)))
+            if key == "expiry":
+                expiry = d
+    line = value("nationality")
+    if line is not None and (code := _country_from_name(line.text)):
+        page.nationality = low(code)
+    line = value("country")
+    if line is not None:
+        code = re.sub(r"[^A-Z]", "", fold_to_latin(line.text))
+        if len(code) == 3 and display_name(code) != code:  # a real country code
+            page.country_code = low(code)
+    return expiry
+
+
+def _country_from_name(text: str) -> str | None:
+    """'УКРАЇНА/UKRAINE' -> 'UKR' (Latin half first, the Cyrillic one as a fallback)."""
+    cyr, lat = _split_bilingual(text)
+    code = to_alpha3(re.sub(r"[^A-Z ]", "", fold_to_latin(lat or cyr)))
+    if code is None and fold_to_cyrillic(cyr) in ("УКРАЇНА", "УКРАІНА", "УКРАИНА"):  # і/ї/и swaps
+        code = "UKR"
+    return code
+
+
 # Ukrainian half -> sex. The recognizer reads the Cyrillic Ж as K/X now and then (measured on
-# the official specimen photo: "K/F").
-_SEX_UA = {"Ж": "F", "K": "F", "К": "F", "X": "F", "Х": "F", "Ч": "M"}
-_SEX_EN = {"F": "F", "E": "F", "M": "M"}
-_SEX_PRINTED = re.compile(r"^\s*([ЖЧKКXХ])\s*/\s*([FEM])\s*$", re.IGNORECASE)
+# the official specimen photo: "K/F") and Ч as the digit 4 (measured on a cropped photo: "4/M").
+_SEX_UA = {"Ж": "F", "K": "F", "К": "F", "X": "F", "Х": "F", "Ч": "M", "4": "M"}
+# English half; the Cyrillic recognizer may return Latin letters as their Cyrillic twins
+# ("М"), and a blurred F as E — Latin or Cyrillic, even "Ё" (measured on the specimen: "Ж/Ё").
+_SEX_EN = {"F": "F", "E": "F", "Е": "F", "Ё": "F", "M": "M", "М": "M"}
+_SEX_PRINTED = re.compile(r"^\s*([ЖЧKКXХ4])\s*/\s*([FEЕЁMМ])\s*$", re.IGNORECASE)
 
 
 def printed_sex(text: str) -> tuple[str | None, bool]:

@@ -116,6 +116,19 @@ def assemble(engine, lines, img, reading, today) -> PassportRecord:
             record.fields[FieldId.DOC_NUMBER] = FieldValue(
                 page.doc_number, Confidence.LOW, Source.DATA_PAGE
             )
+        # Fields the MRZ would have given, read from their printed copies instead.
+        for fid, fv in ((FieldId.BIRTH_DATE, page.birth), (FieldId.EXPIRY_DATE, page.expiry),
+                        (FieldId.NATIONALITY, page.nationality)):  # fmt: skip
+            if fv is not None:
+                record.fields[fid] = fv
+        # A data page with Ukrainian labels is issued by Ukraine; the printed «Код держави» is a
+        # second sighting (and the only one that could ever say otherwise). Labels alone with
+        # nothing read (e.g. a passport cover) stay "unreadable".
+        if record.fields:
+            code = page.country_code.text if page.country_code else "UKR"
+            record.fields[FieldId.ISSUING_COUNTRY] = FieldValue(
+                code, Confidence.LOW, Source.DATA_PAGE
+            )
     return record
 
 
