@@ -61,3 +61,4 @@ jobs:
           name: zvirka-windows-installer
           path: build/installer/*.exe
           if-no-files-found: error
+          retention-days: 7 # ~3 GB each; long retention fills the Actions storage quota
