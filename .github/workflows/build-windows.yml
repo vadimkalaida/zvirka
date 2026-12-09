@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-  # TEMPORARY: build 0.3.2 once the Actions storage quota is recalculated — 01:40 Kyiv, and again
-  # at 08:00 only if the 01:40 run produced no installer. Remove this block and the `check` job
+  # TEMPORARY: build 0.3.2 once the Actions storage quota is recalculated — 02:00 Kyiv, and again
+  # at 08:00 only if the 02:00 run produced no installer. Remove this block and the `check` job
   # afterwards (the schedule would otherwise fire again every December).
   schedule:
-    - cron: "40 23 9 12 *"
+    - cron: "0 0 10 12 *"
     - cron: "0 6 10 12 *"
 
 jobs:
