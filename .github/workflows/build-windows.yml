@@ -4,25 +4,23 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-  # TEMPORARY: retry the 0.3.2 build hourly in the night of 9->10 Dec 2026 (01:37..07:37 Kyiv)
-  # until the Actions storage quota is recalculated, then a final unconditional try at 08:07.
-  # Remove this block and the `probe` job afterwards (it would fire again every December).
+  # TEMPORARY: build 0.3.2 once the Actions storage quota is recalculated — 01:40 Kyiv, and again
+  # at 08:00 only if the 01:40 run produced no installer. Remove this block and the `check` job
+  # afterwards (the schedule would otherwise fire again every December).
   schedule:
-    - cron: "37 23 9 12 *"
-    - cron: "37 0-5 10 12 *"
-    - cron: "7 6 10 12 *"
+    - cron: "40 23 9 12 *"
+    - cron: "0 6 10 12 *"
 
 jobs:
-  # Scheduled runs only: a ~15 s Linux check so the 13-minute Windows build starts only when
-  # this commit has not been built yet and an upload can succeed (the final 08:07 try builds
-  # even if the upload probe fails, so a bug here can never cancel the morning build).
-  probe:
+  # Scheduled runs only: has this commit's installer already been built? (If this check itself
+  # fails, the build still runs.)
+  check:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       actions: read
     outputs:
-      go: ${{ steps.decide.outputs.go }}
+      built: ${{ steps.built.outputs.built }}
     steps:
       - id: built
         env:
@@ -32,23 +30,11 @@ jobs:
         run: |
           n=$(gh api "repos/$REPO/actions/artifacts?name=zvirka-windows-installer" \
             --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_sha == \"$SHA\")] | length")
-          echo "already=$n" >> "$GITHUB_OUTPUT"
-      - if: steps.built.outputs.already == '0'
-        run: echo probe > probe.txt
-      - id: upload
-        if: steps.built.outputs.already == '0'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: quota-probe
-          path: probe.txt
-          retention-days: 1
-      - id: decide
-        run: echo "go=${{ steps.built.outputs.already == '0' && (steps.upload.outcome == 'success' || github.event.schedule == '7 6 10 12 *') }}" >> "$GITHUB_OUTPUT"
+          if [ "$n" -gt 0 ]; then echo "built=true"; else echo "built=false"; fi >> "$GITHUB_OUTPUT"
 
   build:
-    needs: probe
-    if: always() && (github.event_name != 'schedule' || needs.probe.outputs.go == 'true' || (github.event.schedule == '7 6 10 12 *' && needs.probe.outputs.go != 'false'))
+    needs: check
+    if: always() && needs.check.outputs.built != 'true'
     runs-on: windows-latest
     env:
       QT_QPA_PLATFORM: offscreen
