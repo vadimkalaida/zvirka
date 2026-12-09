@@ -259,11 +259,21 @@ def degrade(img: np.ndarray, kind: str, rng: random.Random) -> np.ndarray:
         return cv2.imdecode(cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 30])[1], 1)
     if kind == "hard":  # everything at once
         return degrade(degrade(degrade(img, "dark", rng), "motion", rng), "desk", rng)
+    # ---- blurry set (out-of-focus phone photos: small label text is the first to go)
+    if kind == "heavyblur":
+        return cv2.GaussianBlur(img, (0, 0), 2.4)
+    if kind == "smallblur":  # low-resolution and out of focus
+        return cv2.GaussianBlur(degrade(img, "small", rng), (0, 0), 1.5)
+    if kind == "blurjpeg":
+        return degrade(cv2.GaussianBlur(img, (0, 0), 2.0), "jpeg", rng)
     raise ValueError(kind)
 
 
 DEGRADATIONS = ["clean", "blur", "jpeg", "tilt", "glare", "perspective", "small", "combo"]
 HARSH = ["dark", "shadow", "motion", "desk", "messenger", "hard"]
+BLURRY = ["clean", "blur", "heavyblur", "smallblur", "blurjpeg", "motion", "messenger"]
+# Data-page text only, as a real client sent it: no portrait, no MRZ (template coordinates).
+CROP = (slice(60, 700), slice(415, 1404))
 
 
 # ------------------------------------------------------------------ DS-160 + planted errors
@@ -343,8 +353,10 @@ def main() -> int:
     ap.add_argument("--save", type=Path, help="save generated passports + failures here")
     ap.add_argument("--harsh", action="store_true", help="use the harsh real-world photo set")
     ap.add_argument("--deep", action="store_true", help="use «Ретельне сканування» (deep mode)")
+    ap.add_argument("--blurry", action="store_true", help="use the out-of-focus photo set")
+    ap.add_argument("--crop", action="store_true", help="crop to the page text (no photo, no MRZ)")
     args = ap.parse_args()
-    degr_set = HARSH if args.harsh else DEGRADATIONS
+    degr_set = HARSH if args.harsh else BLURRY if args.blurry else DEGRADATIONS
 
     rng = random.Random(args.seed)
     engine = OcrEngine()
@@ -364,7 +376,10 @@ def main() -> int:
     for i in range(args.n):
         p = make_person(rng, cities)
         kind_d = degr_set[i % len(degr_set)]
-        img = degrade(render(template, boxes, p), kind_d, rng)
+        page = render(template, boxes, p)
+        if args.crop:
+            page = np.ascontiguousarray(page[CROP])
+        img = degrade(page, kind_d, rng)
         fields = ds160_fields(p)
         planted = rng.choice(list(PLANTABLE)) if rng.random() < 0.5 else None
         if planted:

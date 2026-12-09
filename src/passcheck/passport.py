@@ -11,7 +11,13 @@ from .imaging import rotate
 from .models import Confidence, FieldId, FieldValue, PassportRecord, Source
 from .mrz import MrzReading, is_mrz_candidate, read_mrz, to_fields
 from .normalize import fold_to_latin, to_mrz_name, transliterate_ua
-from .passport_ua import _same_latin, has_ukrainian_labels, read_data_page, resolve_native_name
+from .passport_ua import (
+    _same_latin,
+    has_ukrainian_labels,
+    looks_like_ua_data_page,
+    read_data_page,
+    resolve_native_name,
+)
 
 
 def read_passport(engine, image, today: date | None = None, deep: bool = False) -> PassportRecord:
@@ -99,8 +105,9 @@ def assemble(engine, lines, img, reading, today) -> PassportRecord:
         return record
 
     # No MRZ: if this looks like a Ukrainian data page, read what we can — all low confidence.
-    if has_ukrainian_labels(lines):
-        page = read_data_page(lines, engine=engine, image=img, today=today)
+    # Labels first; on a blurred page whose labels are unreadable, values found by their shape.
+    if _is_ua_page(lines):
+        page = read_data_page(lines, engine=engine, image=img, today=today, by_shape=True)
         record.ukrainian_data_page = True
         for fid, fv in page.fields.items():
             record.fields[fid] = FieldValue(fv.text, Confidence.LOW, fv.source, fv.note)
@@ -163,7 +170,12 @@ def _looks_upright(lines) -> bool:
     """
     if not _mostly_horizontal(lines):
         return False
-    return has_ukrainian_labels(lines)
+    return _is_ua_page(lines)
+
+
+def _is_ua_page(lines) -> bool:
+    """A Ukrainian data page: its labels are readable, or (blur) its values' shapes say so."""
+    return has_ukrainian_labels(lines) or looks_like_ua_data_page(lines)
 
 
 def _mostly_horizontal(lines) -> bool:

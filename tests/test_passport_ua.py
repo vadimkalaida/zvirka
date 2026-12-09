@@ -255,3 +255,158 @@ def test_number_label_cut_by_crop_with_latin_lookalikes_in_ukrainian_half():
     lines[2] = _l("Hoмер pаспорта/Passрort", 905, 100)
     page = read_data_page(lines, today=TODAY)
     assert page.doc_number == "AB123456"
+
+
+# ------------------------------------------------------------------ blurry page (labels lost)
+# Out-of-focus photos: the small italic labels turn to mush while the big values stay readable
+# (OCR output modelled on blurred specimen crops). Label lookup first; values found by their
+# shape only for the fields it misses — always LOW, and only when exactly one reading fits.
+
+_MUSH = {"Прізвище/ Surname": "Пpо", "Ім'я/ Given Names": "Im^'/", "Стать/ Sex": "Ser",
+         "Громадянство/ Nationality": "TBO", "Дата народження/ Date of birth": "Aara",
+         "Дата видачі/ Date of issue": "Data", "Номер паспорта/ Passport No.": "Hoмe",
+         "Дата закінчення строку дії/ Date of expiry": "LaTa", "Орган, що видав/ Authority": "Da",
+         "Місце народження/ Place of birth": "Pacecfbirt", "Код держави/ Country code": "Кодд",
+         "Запис №/ Record No.": "AIH", "Тип/ Type": "Тиn",
+         "Підпис пред'явника/ Holder's signature": "Пидли"}  # fmt: skip
+
+
+def blurry_lines(**kw):
+    return [_l(_MUSH.get(ln.text, ln.text), ln.x0, ln.y0) for ln in cropped_lines(**kw)]
+
+
+def test_blurry_page_values_found_by_their_shape():
+    rec = _no_mrz(blurry_lines())
+    f = rec.fields
+    assert rec.ukrainian_data_page
+    expected = {
+        FieldId.SURNAME: "IVANENKO", FieldId.GIVEN_NAMES: "OLENA",
+        FieldId.NATIVE_NAME: "ІВАНЕНКО ОЛЕНА", FieldId.SEX: "F",
+        FieldId.BIRTH_DATE: "17.05.1988", FieldId.ISSUE_DATE: "13.03.2026",
+        FieldId.EXPIRY_DATE: "13.03.2036", FieldId.DOC_NUMBER: "AB123456",
+        FieldId.AUTHORITY: "8012", FieldId.PLACE_OF_BIRTH: "ЗАПОРІЗЬКА ОБЛ/UKR",
+        FieldId.NATIONALITY: "UKR", FieldId.ISSUING_COUNTRY: "UKR",
+    }  # fmt: skip
+    assert {fid: f[fid].text for fid in expected if fid in f} == expected
+    assert all(v.confidence is Confidence.LOW for v in f.values())
+
+
+def test_blurry_page_label_reading_still_comes_first():
+    # The issue-date label survived: its value is taken from the label, the rest by shape.
+    lines = blurry_lines()
+    lines = [_l("Дата видачі/ Date of issue", ln.x0, ln.y0) if ln.text == "Data" else ln
+             for ln in lines]  # fmt: skip
+    f = _no_mrz(lines).fields
+    assert f[FieldId.ISSUE_DATE].text == "13.03.2026"
+    assert f[FieldId.BIRTH_DATE].text == "17.05.1988"
+    assert f[FieldId.EXPIRY_DATE].text == "13.03.2036"
+
+
+def test_blurry_page_ambiguous_names_are_not_guessed():
+    lines = blurry_lines() + [_l("ПЕТРЕНКО/PETRENKO", 425, 300)]  # a third name-like line
+    f = _no_mrz(lines).fields
+    assert FieldId.SURNAME not in f and FieldId.GIVEN_NAMES not in f
+
+
+def test_blurry_page_type_label_is_not_a_third_name_pair():
+    # Measured OCR on a real page: the label «Тип/ Type» (Typ ~ Type by transliteration).
+    # Labels are mixed case; names are printed in capitals.
+    f = _no_mrz(blurry_lines() + [_l("Тип/ Туре", 20, 40)]).fields
+    assert f[FieldId.SURNAME].text == "IVANENKO"
+    assert f[FieldId.GIVEN_NAMES].text == "OLENA"
+
+
+@pytest.mark.parametrize("tail", ["/УКР", "/УКR"])
+def test_blurry_page_place_with_cyrillic_country_code(tail):
+    # Measured OCR on a real page: the place's "/UKR" read as "/УКР" or "/УКR" (У for U).
+    lines = [_l("ЗАПОРІЗЬКА ОБЛ." + tail, ln.x0, ln.y0) if ln.text.endswith("/UKR") else ln
+             for ln in blurry_lines()]  # fmt: skip
+    # Same value the label would give for this text (the Cyrillic code is dropped).
+    assert _no_mrz(lines).fields[FieldId.PLACE_OF_BIRTH].text == "ЗАПОРІЗЬКА ОБЛ"
+
+
+def test_blurry_page_dates_in_wrong_order_are_not_assigned():
+    # Issue and expiry swapped on the page: the 10-year validity rule fails -> no date guessed.
+    swap = {"13 БЕР/MAR 26": "13 БЕР/MAR 36", "13 БЕР/MAR 36": "13 БЕР/MAR 26"}
+    lines = [_l(swap.get(ln.text, ln.text), ln.x0, ln.y0) for ln in blurry_lines()]
+    f = _no_mrz(lines).fields
+    for fid in (FieldId.BIRTH_DATE, FieldId.ISSUE_DATE, FieldId.EXPIRY_DATE):
+        assert fid not in f
+
+
+def test_blurry_page_two_dates_only_if_ten_years_apart():
+    lines = [ln for ln in blurry_lines() if ln.text != "17 ТРА/MAY 88"]
+    f = _no_mrz(lines).fields
+    assert (f[FieldId.ISSUE_DATE].text, f[FieldId.EXPIRY_DATE].text) == ("13.03.2026", "13.03.2036")
+    assert FieldId.BIRTH_DATE not in f
+    lines = [ln for ln in lines if ln.text != "13 БЕР/MAR 36"] + [_l("13 БЕР/MAR 35", 425, 630)]
+    f = _no_mrz(lines).fields
+    assert FieldId.ISSUE_DATE not in f and FieldId.EXPIRY_DATE not in f
+
+
+def test_single_ukrainian_looking_line_is_not_a_data_page():
+    # One date-like line on some other document must not trigger the Ukrainian reader.
+    rec = _no_mrz([_l("RANDOM HEADER", 100, 50), _l("13 БЕР/MAR 26", 100, 100)])
+    assert not rec.readable and not rec.ukrainian_data_page
+
+
+def test_foreign_page_without_labels_is_not_read_as_ukrainian():
+    lines = [_l("KOWALSKA", 400, 200), _l("ANNA", 400, 260), _l("12.03.1990", 400, 320),
+             _l("POLSKA", 400, 380), _l("AB1234567", 900, 140)]  # fmt: skip
+    rec = _no_mrz(lines)
+    assert not rec.readable and not rec.ukrainian_data_page
+
+
+def test_label_ending_in_three_letters_is_not_a_place():
+    # Real OCR output on a blank passport cover: the label «Стать/Sex» read as "Статы/Seх".
+    from passcheck.passport_ua import _place_by_content
+
+    assert _place_by_content([_l("Статы/Seх", 400, 100)]) is None
+    assert _place_by_content([_l("М. КИЇВ/UKR", 400, 100)]) is not None
+
+
+def _split_date(lines, text, parts_x):
+    """Replace a date line by its OCR fragments on the same row (measured on blurred photos:
+    "19 ЛИС/NOV 31" read as "19" + "ЛИС/NOV" + "31")."""
+    out = [ln for ln in lines if ln.text != text]
+    y = next(ln.y0 for ln in lines if ln.text == text)
+    return out + [_l(part, x, y) for part, x in zip(text.split(), parts_x, strict=True)]
+
+
+def test_blurry_date_split_into_fragments_is_joined():
+    lines = _split_date(blurry_lines(), "13 БЕР/MAR 36", (425, 470, 590))
+    lines = _split_date(lines, "17 ТРА/MAY 88", (425, 470, 590))
+    f = _no_mrz(lines).fields
+    assert f[FieldId.EXPIRY_DATE].text == "13.03.2036"
+    assert f[FieldId.BIRTH_DATE].text == "17.05.1988"
+
+
+def test_labelled_date_split_into_fragments_is_joined():
+    lines = _split_date(cropped_lines(), "13 БЕР/MAR 36", (425, 470, 590))
+    f = _no_mrz(lines).fields
+    assert f[FieldId.EXPIRY_DATE].text == "13.03.2036"
+
+
+def test_fragments_of_different_columns_are_not_joined():
+    # "26" printed far right (another column) must not complete the date on the left.
+    lines = [ln for ln in blurry_lines() if ln.text not in ("13 БЕР/MAR 26", "8012")]
+    lines += [_l("13 БЕР/MAR", 425, 560), _l("26", 905, 560)]
+    f = _no_mrz(lines).fields
+    assert FieldId.ISSUE_DATE not in f
+
+
+def test_garbage_under_authority_label_falls_back_to_the_only_four_digit_code():
+    # Blurred real photo: the label's nearest line was a piece of the signature label.
+    lines = [ln for ln in cropped_lines() if ln.text != "8012"]
+    lines += [_l("'явника/ Holdе", 905, 562), _l("8012", 1100, 560)]
+    f = _no_mrz(lines).fields
+    assert f[FieldId.AUTHORITY].text == "8012"
+
+
+def test_overlapping_fragment_boxes_are_joined():
+    # Blurred real photo: detector boxes of neighbouring fragments overlap a little.
+    lines = [ln for ln in blurry_lines() if ln.text != "13 БЕР/MAR 36"]
+    lines += [OcrLine("13", (425, 630, 470, 656), 0.9),
+              OcrLine("БЕР/MAR", (455, 630, 560, 656), 0.9),
+              OcrLine("36", (545, 630, 585, 656), 0.9)]  # fmt: skip
+    assert _no_mrz(lines).fields[FieldId.EXPIRY_DATE].text == "13.03.2036"

@@ -31,6 +31,7 @@ from .normalize import (
     parse_passport_date,
     transliterate_ua,
 )
+from .ocr.engine import OcrLine
 
 ANCHORS = {
     "surname": "surname",
@@ -250,7 +251,13 @@ def read_data_page(
     today: date | None = None,
     *,
     mrz_birth: date | None = None,
+    by_shape: bool = False,
 ) -> DataPage:
+    """Read the printed data page, each field via its label.
+
+    `by_shape` (no MRZ only): a field whose label was not found (blurred small print) is looked
+    for by the shape of its value instead — see the «label-free» section below.
+    """
     out: dict[FieldId, FieldValue] = {}
     page = DataPage(out)
 
@@ -260,6 +267,8 @@ def read_data_page(
 
     # --- names (Cyrillic for the DS-160 native-name field; Latin as a second sighting)
     page.sur_line, page.giv_line = value("surname"), value("given")
+    if by_shape and (page.sur_line is None or page.giv_line is None):
+        page.sur_line, page.giv_line = _names_by_shape(lines, page.sur_line, page.giv_line)
     if page.sur_line is not None:
         cyr_s, lat_s = _split_bilingual(page.sur_line.text)
         page.cyr_surname, page.latin_surname = cyr_s, norm_latin_name(lat_s) or None
@@ -271,7 +280,9 @@ def read_data_page(
         out[FieldId.NATIVE_NAME] = native
 
     # --- sex, printed as "Ж/F" or "Ч/M" (second sighting for the MRZ letter)
-    sex_line = value("sex") or (_sex_by_content(lines) if mrz_expiry is not None else None)
+    sex_line = value("sex") or (
+        _sex_by_content(lines) if mrz_expiry is not None or by_shape else None
+    )
     if sex_line is not None:
         sex, both_halves = printed_sex(sex_line.text)
         if sex is not None:
@@ -279,17 +290,28 @@ def read_data_page(
             out[FieldId.SEX] = FieldValue(sex, conf, Source.DATA_PAGE)
 
     # --- passport number printed top-right (second sighting for the MRZ number)
-    num_line = value("number")
+    num_line = value("number") or (_number_by_shape(lines) if by_shape else None)
     if num_line is not None:
         page.doc_number = norm_doc_number(num_line.text) or None
 
+    # --- the three dates: by label; without labels, by their order on the page
+    birth_line, issue_line, expiry_line = value("birth"), value("issue"), value("expiry")
+    if by_shape:
+        birth_line, issue_line, expiry_line = _dates_by_position(
+            lines, birth_line, issue_line, expiry_line, today
+        )
+
     # --- printed copies of MRZ fields (birth, expiry, nationality, country code)
-    printed_expiry = _read_printed_copies(page, value, today)
+    nat_line = value("nationality") or (_nationality_by_shape(lines) if by_shape else None)
+    printed_expiry = _read_printed_copies(
+        page, birth_line, expiry_line, nat_line, value("country"), today
+    )
 
     # --- issue date (cross-checked against MRZ expiry)
-    # Content fallbacks only when the MRZ was read (it anchors which document this is).
+    # Content fallbacks only when the MRZ was read (it anchors which document this is), or
+    # label-free ones on a page without MRZ (by_shape).
     fallback = mrz_expiry is not None
-    issue_line = value("issue") or (
+    issue_line = issue_line or (
         _issue_by_content(lines, mrz_birth, mrz_expiry, today) if fallback else None
     )
     if issue_line is not None:
@@ -306,7 +328,10 @@ def read_data_page(
             out[FieldId.ISSUE_DATE] = FieldValue(format_date(issued), conf, Source.DATA_PAGE)
 
     # --- authority code (4 digits)
-    auth_line = value("authority") or (_authority_by_content(lines) if fallback else None)
+    auth_line = value("authority")
+    if by_shape and auth_line is not None and not _is_four_digits(auth_line.text):
+        auth_line = None  # the label's nearest line is no code (blur): not identified
+    auth_line = auth_line or (_authority_by_content(lines) if fallback or by_shape else None)
     if auth_line is not None:
         code = norm_authority(_digits_if_four(auth_line.text))
         # No check digit protects this number, so demand a very confident reading: on badly
@@ -319,7 +344,7 @@ def read_data_page(
             )
 
     # --- place of birth (usually region/city + country code, Cyrillic)
-    place_line = value("place") or (_place_by_content(lines) if fallback else None)
+    place_line = value("place") or (_place_by_content(lines) if fallback or by_shape else None)
     if place_line is not None:
         cyr, country = _split_bilingual(_restore_place_slash(place_line.text))
         text = norm_cyrillic_place(cyr)
@@ -331,24 +356,23 @@ def read_data_page(
     return page
 
 
-def _read_printed_copies(page: DataPage, value, today) -> date | None:
+def _read_printed_copies(page: DataPage, birth_line, expiry_line, nat_line, country_line,
+                         today) -> date | None:  # fmt: skip
     """Fill page.birth/expiry/nationality/country_code from the printed page (all LOW: no
     check digit protects them). Returns the printed expiry date, if read."""
     low = lambda text: FieldValue(text, Confidence.LOW, Source.DATA_PAGE)  # noqa: E731
     expiry = None
-    for key, attr in (("birth", "birth"), ("expiry", "expiry")):
-        line = value(key)
+    for key, line in (("birth", birth_line), ("expiry", expiry_line)):
         if line is None:
             continue
         d = parse_passport_date(line.text, key, today)
         if d is not None:
-            setattr(page, attr, low(format_date(d)))
+            setattr(page, key, low(format_date(d)))
             if key == "expiry":
                 expiry = d
-    line = value("nationality")
-    if line is not None and (code := _country_from_name(line.text)):
+    if nat_line is not None and (code := _country_from_name(nat_line.text)):
         page.nationality = low(code)
-    line = value("country")
+    line = country_line
     if line is not None:
         code = re.sub(r"[^A-Z]", "", fold_to_latin(line.text))
         if len(code) == 3 and display_name(code) != code:  # a real country code
@@ -447,10 +471,27 @@ def _place_by_content(lines):
     """The only Cyrillic line ending in a 3-letter country code ("М. ЧЕРКАСИ/UKR")."""
     candidates = [
         ln for ln in filter(_not_mrz, lines)
-        if _PLACE_TAIL.search(_restore_place_slash(ln.text).upper())
+        if _has_country_tail(_restore_place_slash(ln.text))
         and re.search(r"[А-ЯІЇЄҐа-яіїєґ]", ln.text)
     ]  # fmt: skip
     return candidates[0] if len(candidates) == 1 else None
+
+
+def _has_country_tail(text: str) -> bool:
+    """Ends in '/' + a REAL country code — not a label like «Стать/Sex» (measured: "Статы/Seх")."""
+    m = _PLACE_TAIL.search(text.upper())
+    if m is None:
+        return False
+    for tail in (m.group(0), m.group(0).translate(_CODE_SOUND)):
+        code = re.sub(r"[^A-Z]", "", fold_to_latin(tail))
+        if len(code) == 3 and display_name(code) != code:
+            return True
+    return False
+
+
+# The Cyrillic recognizer also spells a Latin code by sound, not shape: "/UKR" read as "/УКР"
+# or "/УКR" (measured), which plain look-alike folding turns into the non-codes YKP / YKR.
+_CODE_SOUND = str.maketrans("УР", "UR")
 
 
 def _restore_place_slash(text: str) -> str:
@@ -472,6 +513,182 @@ def _restore_place_slash(text: str) -> str:
                 and not (whole.settlement and lookup_cyrillic(whole.settlement)[1])):  # fmt: skip
             return f"{m.group(1)}/UKR"
     return text
+
+
+# ------------------------------------------------------------------ label-free (no MRZ)
+# Blurred photos without MRZ: the small italic labels are unreadable, the big values are not.
+# Only for fields their label did not give; a field is taken only when exactly one reading
+# fits, and (no MRZ) everything stays LOW: it can confirm a DS-160 value, never contradict it.
+
+_PASSPORT_NO = re.compile(r"[A-Z]{2}\d{6}")
+_RECORD_NO = re.compile(r"\d{8}-\d{5}")  # «Запис №»: birth date YYYYMMDD + 5 digits
+_DATE_KEYS = ("birth", "issue", "expiry")
+
+
+def looks_like_ua_data_page(lines) -> bool:
+    """Labels unreadable: at least two KINDS of value only a Ukrainian data page prints."""
+    texts = [ln.text for ln in filter(_not_mrz, lines)]
+    signals = (
+        any(_name_pair(t) for t in texts),
+        any(_is_date_line(t) and re.search(r"[А-ЯІЇЄҐ]", t.upper()) for t in texts),  # «БЕР/MAR»
+        any(_RECORD_NO.fullmatch(t.strip()) for t in texts),
+        any("/" in t and _country_from_name(t) == "UKR" for t in texts),
+        _place_by_content(lines) is not None,
+    )
+    return sum(signals) >= 2
+
+
+def _name_pair(text: str) -> bool:
+    """'ІВАНЕНКО/IVANENKO': Cyrillic and Latin halves that agree by official transliteration."""
+    if text.count("/") != 1 or re.search(r"\d", text):
+        return False
+    cyr, lat = _split_bilingual(text)
+    letters = [ch for ch in text if ch.isalpha()]
+    if sum(ch.islower() for ch in letters) * 3 > len(letters):
+        return False  # a label ("Тип/ Type", Typ ~ Type): names are printed in capitals
+    c, latin = norm_cyrillic_name(cyr), norm_latin_name(lat)
+    if len(c) < 2 or len(latin) < 2 or len(latin) == 3 or to_alpha3(latin):
+        return False  # a place's country code ("/UKR") or the nationality ("УКРАЇНА/UKRAINE")
+    return fuzz.ratio(transliterate_ua(c), latin) >= 80
+
+
+def _names_by_shape(lines, sur, giv):
+    """Surname and given-name lines are the name pairs, surname above given name."""
+    pairs = sorted(
+        (ln for ln in filter(_not_mrz, lines)
+         if ln is not sur and ln is not giv and _name_pair(ln.text)),
+        key=lambda ln: ln.cy,
+    )  # fmt: skip
+    if sur is None and giv is None:
+        return (pairs[0], pairs[1]) if len(pairs) == 2 else (None, None)
+    if sur is None:
+        above = [ln for ln in pairs if ln.cy < giv.cy]
+        return (above[0] if len(above) == 1 else None), giv
+    below = [ln for ln in pairs if ln.cy > sur.cy]
+    return sur, (below[0] if len(below) == 1 else None)
+
+
+def _is_date_line(text: str) -> bool:
+    return parse_passport_date(text, "issue") is not None
+
+
+def _dates_by_position(lines, birth, issue, expiry, today):
+    """The page prints birth, issue and expiry dates top to bottom. Lines their labels did not
+    give are taken by that order — only if the result obeys the passport's own rule (expiry
+    exactly 10 or 4 years after issue, birth before issue); otherwise nothing is added."""
+    # A labelled value that is no date may be a fragment ("19" of "19 ЛИС/NOV 31"): join its
+    # row; still no date -> the label did not identify it.
+    birth, issue, expiry = (_as_date_line(lines, ln) for ln in (birth, issue, expiry))
+    found = dict(zip(_DATE_KEYS, (birth, issue, expiry), strict=True))
+    if all(found.values()):
+        return birth, issue, expiry
+    slots = _date_slots(_date_lines(lines), found)
+    if slots is None:
+        return birth, issue, expiry
+    exp = parse_passport_date(slots["expiry"].text, "expiry", today)
+    iss = parse_passport_date(slots["issue"].text, "issue", today, exp)
+    if not (exp and iss and _validity_ok(iss, exp)):
+        return birth, issue, expiry
+    if slots.get("birth") is not None:
+        born = parse_passport_date(slots["birth"].text, "birth", today)
+        if born is None or born >= iss:
+            return birth, issue, expiry
+    return tuple(slots.get(k) for k in _DATE_KEYS)
+
+
+def _date_slots(dated, found):
+    """Date lines -> {slot: line}, consistent with the slots their labels already gave."""
+    if len(dated) == 3:
+        slots = dict(zip(_DATE_KEYS, dated, strict=True))
+    elif len(dated) == 2:
+        known = [k for k, ln in found.items() if ln is not None]
+        if not known:
+            slots = {"issue": dated[0], "expiry": dated[1]}  # birth line unread
+        elif known == ["issue"] and any(ln.box == found["issue"].box for ln in dated):
+            other = dated[1] if dated[0].box == found["issue"].box else dated[0]
+            slot = "birth" if other.cy < found["issue"].cy else "expiry"
+            slots = {"issue": found["issue"], slot: other}
+        else:
+            return None
+        if "issue" not in slots or "expiry" not in slots:
+            return None  # the 10-year rule needs both
+    else:
+        return None
+    if any(ln is not None and (k not in slots or slots[k].box != ln.box)
+           for k, ln in found.items()):  # fmt: skip
+        return None  # a labelled date sits where the page order says another one should
+    return slots
+
+
+_ROW_GAP = 1.5  # max gap between OCR fragments of one value, in line heights
+
+
+def _join_row(lines, line):
+    """`line` with the fragments right next to it on its row ("19" + "ЛИС/NOV" + "31"): never
+    labels, complete dates or anything further than _ROW_GAP line heights (another column)."""
+    row = [line]
+    grown = True
+    while grown:
+        grown = False
+        x0, x1 = min(ln.x0 for ln in row), max(ln.x1 for ln in row)
+        for ln in filter(_not_mrz, lines):
+            if any(ln is r for r in row) or _is_label_line(ln.text) or _is_date_line(ln.text):
+                continue
+            h = max(line.height, ln.height)
+            if abs(ln.cy - line.cy) > 0.5 * h:
+                continue  # another row
+            # Beside the row (its centre outside it; blurred boxes overlap a little), and close.
+            if ln.cx > x1:
+                gap = ln.x0 - x1
+            elif ln.cx < x0:
+                gap = x0 - ln.x1
+            else:
+                continue  # on top of the row, not next to it
+            if gap <= _ROW_GAP * h:
+                row.append(ln)
+                grown = True
+    if len(row) == 1:
+        return line
+    row.sort(key=lambda ln: ln.x0)
+    box = (min(ln.x0 for ln in row), min(ln.y0 for ln in row),
+           max(ln.x1 for ln in row), max(ln.y1 for ln in row))  # fmt: skip
+    return OcrLine(" ".join(ln.text for ln in row), box, min(ln.confidence for ln in row))
+
+
+def _as_date_line(lines, line):
+    if line is None or _is_date_line(line.text):
+        return line
+    joined = _join_row(lines, line)
+    return joined if _is_date_line(joined.text) else None
+
+
+def _date_lines(lines):
+    """Every date printed on the page (fragments joined), top to bottom."""
+    out = {}
+    for ln in filter(_not_mrz, lines):
+        if _is_label_line(ln.text):
+            continue
+        date_line = _as_date_line(lines, ln)
+        if date_line is not None:
+            out.setdefault(date_line.box, date_line)
+    return sorted(out.values(), key=lambda ln: ln.cy)
+
+
+def _is_four_digits(text: str) -> bool:
+    return bool(re.fullmatch(r"\d{4}", re.sub(r"\s", "", _digits_if_four(text))))
+
+
+def _number_by_shape(lines):
+    """The only 'two letters + six digits' token (Ukrainian passport number)."""
+    hits = [ln for ln in filter(_not_mrz, lines)
+            if _PASSPORT_NO.fullmatch(re.sub(r"\s", "", fold_to_latin(ln.text)))]  # fmt: skip
+    return hits[0] if len(hits) == 1 else None
+
+
+def _nationality_by_shape(lines):
+    """The only bilingual line naming a country ("УКРАЇНА/UKRAINE")."""
+    hits = [ln for ln in filter(_not_mrz, lines) if "/" in ln.text and _country_from_name(ln.text)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _native_name(cyr_s: str, cyr_g: str, lat_s: str | None, lat_g: str | None) -> FieldValue:
