@@ -63,6 +63,8 @@ jobs:
       # for the month). A release file must be under 2 GiB, so the installer is split into parts
       # with a SHA-256 of the whole file; README «Download the installer» joins them back.
       - name: Publish installer as a release (parts under 2 GiB)
+        # Only main or a version tag may replace the release (not a dispatch from another branch).
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
