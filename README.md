@@ -83,7 +83,15 @@ uv run python scripts/make_fixtures.py   # re-render synthetic test fixtures (us
 - **Windows installer:** must be built on Windows (PyInstaller does not cross-compile).
   - GitHub Actions: push this repo to a **private** GitHub repository, then run the
     `build-windows` workflow (Actions tab → Run workflow). It runs the tests, builds the app,
-    runs the built app's `--self-test`, and uploads `zvirka-setup-*.exe` as an artifact.
+    runs the built app's `--self-test`, and publishes the installer as the pre-release
+    `installer-<version>`, split into parts under GitHub's 2 GiB per-file limit (release files
+    don't count toward the Actions storage quota, which one ~3 GB artifact exhausts).
+  - **Download the installer** (joins the parts and verifies the result):
+    ```
+    gh release download installer-0.3.2 -D zvirka-installer && cd zvirka-installer \
+      && cat zvirka-setup-0.3.2.exe.part-* > zvirka-setup-0.3.2.exe \
+      && shasum -a 256 -c zvirka-setup-0.3.2.exe.sha256
+    ```
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6: `uv sync`, the PyInstaller command
     above, then `iscc packaging\installer.iss`.
 

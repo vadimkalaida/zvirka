@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write # create the installer release
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
@@ -56,9 +58,26 @@ jobs:
           & $iscc.FullName packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zvirka-windows-installer
-          path: build/installer/*.exe
-          if-no-files-found: error
-          retention-days: 7 # ~3 GB each; long retention fills the Actions storage quota
+      # Published as a GitHub Release, not an Actions artifact: release files don't count toward
+      # the Actions storage quota (500 MB on a free private repo; one ~3 GB installer exhausts it
+      # for the month). A release file must be under 2 GiB, so the installer is split into parts
+      # with a SHA-256 of the whole file; README «Download the installer» joins them back.
+      - name: Publish installer as a release (parts under 2 GiB)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd build/installer
+          exe=$(ls zvirka-setup-*.exe)
+          version=${exe#zvirka-setup-}
+          version=${version%.exe}
+          tag="installer-$version"   # not v*: must not trigger this workflow's tag build
+          sha256sum "$exe" > "$exe.sha256"
+          split -b 1900M -d -a 2 "$exe" "$exe.part-"
+          ls -l
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true   # rebuild = replace
+          gh release create "$tag" "$exe".part-* "$exe.sha256" --prerelease \
+            --target "$GITHUB_SHA" --title "Звірка $version — Windows installer" \
+            --notes "Built from $GITHUB_SHA. Download all files, then join: cat $exe.part-* > $exe"
