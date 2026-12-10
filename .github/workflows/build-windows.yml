@@ -4,37 +4,9 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-  # TEMPORARY: build 0.3.2 once the Actions storage quota is recalculated — 02:00 Kyiv, and again
-  # at 08:00 only if the 02:00 run produced no installer. Remove this block and the `check` job
-  # afterwards (the schedule would otherwise fire again every December).
-  schedule:
-    - cron: "0 0 10 12 *"
-    - cron: "0 6 10 12 *"
 
 jobs:
-  # Scheduled runs only: has this commit's installer already been built? (If this check itself
-  # fails, the build still runs.)
-  check:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    outputs:
-      built: ${{ steps.built.outputs.built }}
-    steps:
-      - id: built
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          n=$(gh api "repos/$REPO/actions/artifacts?name=zvirka-windows-installer" \
-            --jq "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_sha == \"$SHA\")] | length")
-          if [ "$n" -gt 0 ]; then echo "built=true"; else echo "built=false"; fi >> "$GITHUB_OUTPUT"
-
   build:
-    needs: check
-    if: always() && needs.check.outputs.built != 'true'
     runs-on: windows-latest
     env:
       QT_QPA_PLATFORM: offscreen
