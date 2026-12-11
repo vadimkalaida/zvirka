@@ -56,3 +56,45 @@ def test_passport_build_uses_a_current_inno_setup():
     wf = PASSPORT_WF.read_text(encoding="utf-8")
     assert "choco upgrade innosetup" in wf
     assert 'throw "ISCC.exe not found"' in wf
+
+
+def _publish(tmp_path, monkeypatch, size, part_bytes=None):
+    """Run scripts/publish_release.sh on a fake installer; return the `gh` calls it made."""
+    import os
+    import stat
+    import subprocess
+
+    work = tmp_path / "installer"
+    work.mkdir()
+    with open(work / "zvirka-setup-0.4.0.exe", "wb") as f:
+        f.truncate(size)  # sparse: no real disk use even for multi-GiB sizes
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\n')
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    calls = tmp_path / "calls.txt"
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GH_CALLS": str(calls),
+           "GITHUB_SHA": "abc123"}  # fmt: skip
+    if part_bytes:
+        env["PUBLISH_PART_BYTES"] = str(part_bytes)
+    script = ROOT / "scripts" / "publish_release.sh"
+    subprocess.run(["bash", str(script), "zvirka-setup", "passport-installer", "Звірка"],
+                   cwd=work, env=env, check=True, capture_output=True)  # fmt: skip
+    create = [c for c in calls.read_text(encoding="utf-8").splitlines() if "release create" in c]
+    assert len(create) == 1
+    return create[0], sorted(p.name for p in work.iterdir())
+
+
+def test_small_installer_is_published_as_a_plain_exe(tmp_path, monkeypatch):
+    # «Звірка» is ~105 MB: one file the user can run, not a lone ".part-00" to rename.
+    create, files = _publish(tmp_path, monkeypatch, 5 * 1024 * 1024)
+    assert " zvirka-setup-0.4.0.exe zvirka-setup-0.4.0.exe.sha256 " in create
+    assert ".part-" not in create and not any(".part-" in f for f in files)
+
+
+def test_installer_over_the_release_file_limit_is_split(tmp_path, monkeypatch):
+    # Same rule as the real 1900 MiB limit, scaled down so the test writes kilobytes, not GiB.
+    create, files = _publish(tmp_path, monkeypatch, 3000, part_bytes=2000)
+    assert "zvirka-setup-0.4.0.exe.part-00 zvirka-setup-0.4.0.exe.part-01" in create
+    assert "cat zvirka-setup-0.4.0.exe.part-*" in create  # how to join them

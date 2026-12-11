@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publish a built installer as a GitHub pre-release, in parts under 2 GiB plus a SHA-256.
+# Publish a built installer as a GitHub pre-release plus a SHA-256: the .exe itself when it fits
+# in one release file, otherwise in parts under 2 GiB.
 #
 #   scripts/publish_release.sh <exe-prefix> <tag-prefix> <program-name>
 #   e.g. scripts/publish_release.sh zvirka-setup passport-installer «Звірка»
@@ -17,10 +18,17 @@ exe=$(ls "$exe_prefix"-*.exe)
 version=${exe#"$exe_prefix"-}
 version=${version%.exe}
 tag="$tag_prefix-$version"
+part=${PUBLISH_PART_BYTES:-$((1900 * 1024 * 1024))}   # override only in tests
 sha256sum "$exe" > "$exe.sha256"
-split -b 1900M -d -a 2 "$exe" "$exe.part-"
+if [ "$(wc -c < "$exe")" -le "$part" ]; then   # fits in one release file: ship the .exe itself
+  files=("$exe")
+  notes="Built from $GITHUB_SHA. Download $exe and run it."
+else
+  split -b "$part" -d -a 2 "$exe" "$exe.part-"
+  files=("$exe".part-*)
+  notes="Built from $GITHUB_SHA. Download all files, then join: cat $exe.part-* > $exe"
+fi
 ls -l
 gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true   # rebuild = replace
-gh release create "$tag" "$exe".part-* "$exe.sha256" --prerelease \
-  --target "$GITHUB_SHA" --title "$program $version — Windows installer" \
-  --notes "Built from $GITHUB_SHA. Download all files, then join: cat $exe.part-* > $exe"
+gh release create "$tag" "${files[@]}" "$exe.sha256" --prerelease \
+  --target "$GITHUB_SHA" --title "$program $version — Windows installer" --notes "$notes"

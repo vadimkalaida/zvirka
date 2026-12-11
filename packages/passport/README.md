@@ -63,12 +63,14 @@ uv run python packages/passport/scripts/make_fixtures.py   # re-render synthetic
     (`gh workflow run build-passport.yml --ref main`). It runs the shared and «Звірка» tests,
     builds the app, runs the built app's `--self-test`, and publishes the installer as the
     pre-release `passport-installer-<version>`. It never downloads the AI model.
-  - **Download the installer** (joins the parts and verifies the result):
+    First run (0.4.0, 2026-12-11): **6 min 26 s**, installer **~105 MB** (the 0.3.x program with
+    the AI model took ~13 min and ~3 GB).
+  - **Download the installer** — a single `.exe` (verify it with the `.sha256` next to it):
     ```
     gh release download passport-installer-0.4.0 -D zvirka-installer && cd zvirka-installer \
-      && cat zvirka-setup-0.4.0.exe.part-* > zvirka-setup-0.4.0.exe \
       && shasum -a 256 -c zvirka-setup-0.4.0.exe.sha256
     ```
+    Installing it over the old 0.3.x program upgrades it in place and removes the old AI model.
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6: `uv sync --all-packages`, the
     PyInstaller command above, then `iscc packages\passport\packaging\installer.iss`.
 

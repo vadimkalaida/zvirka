@@ -94,7 +94,9 @@ Decisions from the spike:
 Both workflows are started by hand (Actions tab → Run workflow, or
 `gh workflow run build-passport.yml --ref main` / `gh workflow run build-handwriting.yml --ref main`)
 or by pushing a `passport-v*` / `handwriting-v*` tag. Each publishes a pre-release,
-`passport-installer-<version>` or `handwriting-installer-<version>`, split into parts under
-GitHub's 2 GiB per-file limit with a SHA-256 of the whole installer (`scripts/publish_release.sh`).
+`passport-installer-<version>` or `handwriting-installer-<version>`, with a SHA-256 of the
+installer (`scripts/publish_release.sh`). An installer that fits in one release file (≤ 1900 MiB,
+like «Звірка») is published as the `.exe` itself; a bigger one («Рукопис» with its AI model) is
+split into parts under GitHub's 2 GiB per-file limit.
 Release files don't count toward the Actions storage quota, which one ~3 GB artifact exhausts.
 The old combined program's releases (`installer-0.3.x`) are kept.
