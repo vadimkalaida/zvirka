@@ -1,23 +1,20 @@
+# uv workspace: «Звірка» (packages/passport), «Рукопис» (packages/handwriting) and their shared
+# code (packages/core). The root is not a package itself.
 [project]
-name = "passcheck"
-version = "0.3.3"
-description = "Offline checker: DS-160 data vs passport/ID (Ukrainian UI)"
-readme = "README.md"
+name = "zvirka-workspace"
+version = "0"
 requires-python = ">=3.12,<3.13"
-dependencies = [
-    "numpy>=1.26",
-    "onnxruntime>=1.18",
-    "opencv-python-headless>=4.9",
-    "pyclipper>=1.3",
-    "pillow>=10.3",
-    "pycountry>=24.6",
-    "rapidfuzz>=3.9",
-    "PySide6>=6.7",
-    "python-docx>=1.1",
-]
+dependencies = ["zvirka-core", "zvirka-passport"]
 
-[project.scripts]
-passcheck = "passcheck.__main__:main"
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+zvirka-core = { workspace = true }
+zvirka-passport = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -27,23 +24,20 @@ dev = [
     "pyinstaller>=6.8",
 ]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/passcheck"]
-
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
+testpaths = ["packages/core/tests", "packages/passport/tests"]
+addopts = "-q --import-mode=importlib"
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["docs"]  # plan code blocks are sketches, not code to format
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["zvirka_core", "passcheck", "rukopys"]
+
 [tool.ruff.lint.per-file-ignores]
-"src/passcheck/places.py" = ["E501"]  # one region per line reads better than wrapped tuples
+"packages/core/src/zvirka_core/places.py" = ["E501"]  # one region per line reads better than wrapped tuples

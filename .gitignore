@@ -17,3 +17,6 @@ dist/
 # Local AI model files (large, downloaded separately)
 .models/
 packaging/vlm/
+
+# Plan execution scratch (superpowers)
+.superpowers/
