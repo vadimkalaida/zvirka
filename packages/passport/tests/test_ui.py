@@ -7,8 +7,8 @@ from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 
 from passcheck import strings_uk as S  # noqa: E402
 from passcheck.models import Status, Verdict  # noqa: E402
-from passcheck.ui.input_zone import bgr_to_pixmap, qimage_to_bgr  # noqa: E402
 from passcheck.ui.main_window import MainWindow  # noqa: E402
+from zvirka_core.ui.input_zone import bgr_to_pixmap, qimage_to_bgr  # noqa: E402
 
 
 @pytest.fixture
@@ -200,7 +200,7 @@ def test_handwriting_save_docx_and_txt(hw, qtbot, tmp_path, monkeypatch):
     hw.editor.setPlainText("Прізвище: Іваненко\nМісто: Львів\n\nДругий абзац")
     target = tmp_path / "out"
     monkeypatch.setattr(
-        "passcheck.ui.handwriting_page.QFileDialog.getSaveFileName",
+        "rukopys.ui.handwriting_page.QFileDialog.getSaveFileName",
         lambda *a, **k: (str(target) + (".docx" if "docx" in a[2] else ".txt"), ""),
     )
     docx_path = hw.save("docx")

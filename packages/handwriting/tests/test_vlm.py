@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from passcheck import vlm
-from passcheck.handwriting import ALT_OPEN, PageText, TextRow, merge_ai_with_ocr
+from rukopys import vlm
+from rukopys.handwriting import ALT_OPEN, PageText, TextRow, merge_ai_with_ocr
 from zvirka_core.ocr.engine import OcrLine
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="fake runtime is a shell script")
@@ -177,7 +177,7 @@ def test_locate_returns_none_without_model(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.environ.get("ZVIRKA_TEST_AI") != "1", reason="set ZVIRKA_TEST_AI=1")
 def test_real_model_reads_handwriting_sample(engine, fixture_image):
-    from passcheck.handwriting import recognize_ai
+    from rukopys.handwriting import recognize_ai
 
     runtime = vlm.locate()
     assert runtime is not None

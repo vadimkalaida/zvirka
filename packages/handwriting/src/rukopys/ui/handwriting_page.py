@@ -19,10 +19,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from zvirka_core.ui.common import page_header
+from zvirka_core.ui.input_zone import ImageZone
+
 from .. import strings_uk as S
 from ..export import save_docx, save_txt
-from .common import page_header
-from .input_zone import ImageZone
 from .worker import HandwritingWorker
 
 UNCERTAIN_BG = QColor("#fff1a8")
@@ -117,7 +118,7 @@ class HandwritingPage(QWidget):
     def _update_buttons(self) -> None:
         running = self._worker is not None
         if self.engine is None:
-            self.run_btn.setText(S.CHECK_BUTTON_LOADING)
+            self.run_btn.setText(S.HW_LOADING)
         elif running:
             self.run_btn.setText(S.HW_RUNNING)
         else:

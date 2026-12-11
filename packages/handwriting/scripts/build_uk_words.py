@@ -7,7 +7,7 @@ added so city/village names count as real words.
 Usage:
     uv run python scripts/build_uk_words.py path/to/uk_full.txt
 
-Writes src/passcheck/data/uk_words.tsv.gz  (word <TAB> frequency), lower case, Cyrillic only.
+Writes src/rukopys/data/uk_words.tsv.gz  (word <TAB> frequency), lower case, Cyrillic only.
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from passcheck.places import _gazetteer  # noqa: E402
+from zvirka_core.places import _gazetteer  # noqa: E402
 
-OUT = ROOT / "src" / "passcheck" / "data" / "uk_words.tsv.gz"
+OUT = ROOT / "src" / "rukopys" / "data" / "uk_words.tsv.gz"
 WORD = re.compile(r"^[а-щьюяґєії'’ʼ-]+$")
 
 

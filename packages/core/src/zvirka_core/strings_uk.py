@@ -1,0 +1,11 @@
+"""Ukrainian user-facing text shared by «Звірка» and «Рукопис»."""
+
+REMOVE_IMAGE = "Видалити"
+BROWSE_BUTTON = "Вибрати файл…"
+PASTE_TARGET_HINT = "Ctrl+V вставить сюди"
+OPEN_IMAGES_DIALOG = "Виберіть зображення"
+IMAGE_FILTER = "Зображення (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"
+ERROR_IMAGE_LOAD = "Не вдалося відкрити зображення"
+ERROR_UNEXPECTED = "Сталася неочікувана помилка під час перевірки"
+OFFLINE_NOTE = "Працює без інтернету. Дані нікуди не надсилаються і не зберігаються."
+BACK_TO_MENU = "← Меню"

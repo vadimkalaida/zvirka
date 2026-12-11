@@ -9,13 +9,13 @@ from pathlib import Path
 from PySide6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QStackedWidget
 
+from rukopys.ui.handwriting_page import HandwritingPage  # temporary: hub removed in the next step
 from zvirka_core.resources import bundled
+from zvirka_core.ui.engine_loader import EngineLoader
 
 from .. import strings_uk as S
-from .handwriting_page import HandwritingPage
 from .home_page import HomePage
 from .passport_page import PassportPage
-from .worker import EngineLoader
 
 STYLE = """
 QWidget { font-size: 14px; }

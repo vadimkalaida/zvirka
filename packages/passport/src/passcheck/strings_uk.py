@@ -1,5 +1,17 @@
 """All Ukrainian user-facing text (R18). Nothing user-visible is hardcoded elsewhere."""
 
+from zvirka_core.strings_uk import (  # noqa: F401 (re-exported: S.<NAME> in this program)
+    BACK_TO_MENU,
+    BROWSE_BUTTON,
+    ERROR_IMAGE_LOAD,
+    ERROR_UNEXPECTED,
+    IMAGE_FILTER,
+    OFFLINE_NOTE,
+    OPEN_IMAGES_DIALOG,
+    PASTE_TARGET_HINT,
+    REMOVE_IMAGE,
+)
+
 from .models import FieldId, Reason, Status, Verdict
 
 APP_NAME = "Звірка"
@@ -76,19 +88,11 @@ DEEP_SCAN_TOOLTIP = (
     "кілька разів. Працює довше (до ~30 секунд), але правила перевірки ті самі — "
     "✅ ставиться лише тоді, коли дані надійно підтверджені."
 )
-REMOVE_IMAGE = "Видалити"
-BROWSE_BUTTON = "Вибрати файл…"
 COL_FIELD = "Поле"
 COL_DS160 = "DS-160"
 COL_PASSPORT = "Паспорт"
 COL_STATUS = "Результат"
 COL_NOTE = "Примітка"
-PASTE_TARGET_HINT = "Ctrl+V вставить сюди"
-OPEN_IMAGES_DIALOG = "Виберіть зображення"
-IMAGE_FILTER = "Зображення (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff)"
-ERROR_IMAGE_LOAD = "Не вдалося відкрити зображення"
-ERROR_UNEXPECTED = "Сталася неочікувана помилка під час перевірки"
-OFFLINE_NOTE = "Працює без інтернету. Дані нікуди не надсилаються і не зберігаються."
 
 # --- hub (start screen)
 HUB_SUBTITLE = "Офлайн-помічник для оформлення віз"
@@ -96,53 +100,5 @@ HUB_PASSPORT_TITLE = "🛂  Паспорт ↔ DS-160"
 HUB_PASSPORT_DESC = "Звірити дані анкети DS-160\nз фото паспорта чи ID-картки"
 HUB_HW_TITLE = "✍️  Рукопис → текст"
 HUB_HW_DESC = "Перетворити фото рукописного тексту\nу документ .docx або .txt"
-BACK_TO_MENU = "← Меню"
 TOOL_PASSPORT_TITLE = "Паспорт ↔ DS-160"
 TOOL_HANDWRITING_TITLE = "Рукопис → текст"
-
-# --- handwriting tool
-HW_PHOTOS_TITLE = "1. Фото сторінок"
-HW_ZONE_HINT = (
-    "Перетягніть сюди фото сторінок з рукописним текстом (ручка, олівець, друк) "
-    "або клацніть тут і натисніть Ctrl+V. Можна кілька сторінок."
-)
-HW_SPELLFIX = "Виправляти типові помилки розпізнавання (і/и, є/е)"
-HW_SPELLFIX_TOOLTIP = (
-    "Слово змінюється лише тоді, коли виправлений варіант є справжнім українським словом, "
-    "а розпізнаний — ні. Імена й рідкісні слова не чіпаються."
-)
-HW_RUN = "Розпізнати текст"
-HW_RUN_AI = "🤖 Точне розпізнавання (ШІ, довше)"
-HW_RUN_AI_TOOLTIP = (
-    "Для скоропису: штучний інтелект на цьому комп'ютері (без інтернету) читає почерк значно "
-    "краще, але повільніше — приблизно 2–4 хвилини на сторінку. Цифри та e-mail додатково "
-    "звіряються зі звичайним розпізнаванням: якщо вони розходяться, показуються обидва варіанти."
-)
-HW_CANCEL = "Скасувати"
-HW_AI_NOT_INSTALLED = "Модель ШІ не встановлена в цій копії програми."
-HW_INFO_RUNNING_AI_START = "ШІ готується… (перші ~30–60 с аналізує зображення)"
-HW_INFO_RUNNING_AI = "ШІ розпізнає сторінку {page} з {pages} (2–4 хв на сторінку, без інтернету)"
-HW_INFO_CANCELLING = "Скасовую…"
-HW_INFO_CANCELLED = "Розпізнавання скасовано."
-HW_RUNNING = "Розпізнаю…"
-HW_TEXT_TITLE = "2. Текст (можна редагувати)"
-HW_EDITOR_PLACEHOLDER = "Тут з'явиться розпізнаний текст. Його можна виправити перед збереженням."
-HW_INFO_IDLE = "Додайте фото і натисніть «Розпізнати текст». Працює без інтернету."
-HW_INFO_RUNNING = "Розпізнаю текст… Зазвичай кілька секунд на сторінку."
-HW_INFO_DONE = (
-    "Готово: {rows} рядків. Жовтим позначено рядків, де програма не впевнена: {uncertain} — "
-    "перевірте їх. Автоматично виправлено слів: {fixed}. «[або …?]» — два варіанти цифр/e-mail: "
-    "залиште правильний."
-)
-HW_INFO_EMPTY = "Текст не знайдено. Спробуйте чіткіше фото: рівно, при доброму освітленні."
-HW_INFO_SAVED = "Збережено: {path}"
-HW_INFO_COPIED = "Текст скопійовано — можна вставити в Word чи інший документ (Ctrl+V)."
-HW_SAVE_DOCX = "💾 Зберегти .docx"
-HW_SAVE_TXT = "💾 Зберегти .txt"
-HW_COPY = "📋 Копіювати"
-HW_CLEAR = "Очистити"
-HW_SAVE_DIALOG = "Зберегти текст"
-HW_DEFAULT_NAME = "рукопис"
-HW_FILTER_DOCX = "Документ Word (*.docx)"
-HW_FILTER_TXT = "Текстовий файл (*.txt)"
-HW_SAVE_ERROR = "Не вдалося зберегти файл"

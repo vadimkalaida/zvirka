@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "zvirka-core",
+    "zvirka-handwriting",
     "zvirka-passport",
     "zvirka-workspace",
 ]
@@ -511,9 +512,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "zvirka-passport"
+name = "zvirka-handwriting"
 version = "0.3.3"
-source = { editable = "packages/passport" }
+source = { editable = "packages/handwriting" }
 dependencies = [
     { name = "python-docx" },
     { name = "zvirka-core" },
@@ -526,11 +527,27 @@ requires-dist = [
 ]
 
 [[package]]
+name = "zvirka-passport"
+version = "0.3.3"
+source = { editable = "packages/passport" }
+dependencies = [
+    { name = "zvirka-core" },
+    { name = "zvirka-handwriting" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "zvirka-core", editable = "packages/core" },
+    { name = "zvirka-handwriting", editable = "packages/handwriting" },
+]
+
+[[package]]
 name = "zvirka-workspace"
 version = "0"
 source = { virtual = "." }
 dependencies = [
     { name = "zvirka-core" },
+    { name = "zvirka-handwriting" },
     { name = "zvirka-passport" },
 ]
 
@@ -545,6 +562,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "zvirka-core", editable = "packages/core" },
+    { name = "zvirka-handwriting", editable = "packages/handwriting" },
     { name = "zvirka-passport", editable = "packages/passport" },
 ]
 

@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from zvirka_core.ui.common import page_header
+from zvirka_core.ui.input_zone import ImageZone
+
 from .. import strings_uk as S
-from .common import page_header
-from .input_zone import ImageZone
 from .results_view import ResultsView
 from .worker import CheckWorker
 

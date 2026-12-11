@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 from rapidfuzz.distance import Levenshtein
 
-from passcheck.export import save_docx, save_txt
-from passcheck.handwriting import group_rows, layout, recognize
-from passcheck.uk_spell import correct_text, correct_word
+from rukopys.export import save_docx, save_txt
+from rukopys.handwriting import group_rows, layout, recognize
+from rukopys.uk_spell import correct_text, correct_word
 from zvirka_core.ocr.engine import OcrLine
 
 SAMPLE_TRUTH = "\n".join([

@@ -7,6 +7,7 @@ import numpy as np
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -19,9 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zvirka_core.imaging import ImageLoadError, limit_size, load_image
-
 from .. import strings_uk as S
+from ..imaging import ImageLoadError, limit_size, load_image
 
 
 def qimage_to_bgr(qimg: QImage) -> np.ndarray:
@@ -158,7 +158,9 @@ class ImageZone(QFrame):
             try:
                 self.add_image(load_image(path))
             except ImageLoadError:
-                QMessageBox.warning(self, S.APP_NAME, f"{S.ERROR_IMAGE_LOAD}:\n{path}")
+                QMessageBox.warning(
+                    self, QApplication.applicationName(), f"{S.ERROR_IMAGE_LOAD}:\n{path}"
+                )
 
     def paste_qimage(self, qimg: QImage) -> None:
         if not qimg.isNull():

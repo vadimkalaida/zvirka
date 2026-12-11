@@ -57,7 +57,7 @@ def _candidate_dirs() -> list[Path]:
     dirs = []
     base = getattr(sys, "_MEIPASS", None)
     if base:
-        dirs.append(bundled("passcheck", "vlm"))
+        dirs.append(bundled("rukopys", "vlm"))
     env = os.environ.get("ZVIRKA_VLM_DIR")
     if env:
         dirs.append(Path(env))

@@ -124,10 +124,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _handwriting(args) -> int:
+    from rukopys import strings_uk as HS
+    from rukopys.export import save_docx, save_txt
+    from rukopys.handwriting import recognize
     from zvirka_core.ocr.engine import OcrEngine
-
-    from .export import save_docx, save_txt
-    from .handwriting import recognize
 
     try:
         images = [load_image(p) for p in args.images]
@@ -136,19 +136,19 @@ def _handwriting(args) -> int:
         return 2
     t = time.time()
     if args.ai:
-        from .handwriting import recognize_ai
-        from .vlm import locate
+        from rukopys.handwriting import recognize_ai
+        from rukopys.vlm import locate
 
         runtime = locate()
         if runtime is None:
-            print(S.HW_AI_NOT_INSTALLED, file=sys.stderr)
+            print(HS.HW_AI_NOT_INSTALLED, file=sys.stderr)
             return 2
         result = recognize_ai(OcrEngine(), images, runtime, spellfix=not args.no_spellfix)
     else:
         result = recognize(OcrEngine(), images, spellfix=not args.no_spellfix)
     if args.out:
         (save_docx if args.out.lower().endswith(".docx") else save_txt)(args.out, result.text)
-        print(S.HW_INFO_SAVED.format(path=args.out))
+        print(HS.HW_INFO_SAVED.format(path=args.out))
     else:
         print(result.text)
     unc = sum(r.uncertain for r in result.rows)

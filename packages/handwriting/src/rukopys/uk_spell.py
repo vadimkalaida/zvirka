@@ -25,7 +25,7 @@ _DOMINANCE = 30  # ... if a one-letter look-alike variant is at least this much 
 
 @lru_cache(maxsize=1)
 def _words() -> dict[str, int]:
-    path = bundled("passcheck", "data", "uk_words.tsv.gz")
+    path = bundled("rukopys", "data", "uk_words.tsv.gz")
     out: dict[str, int] = {}
     with gzip.open(path, "rt", encoding="utf-8") as f:
         for line in f:
