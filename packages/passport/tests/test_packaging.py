@@ -1,11 +1,13 @@
-"""The two installers: «Звірка» upgrades the old hub program in place, «Рукопис» is separate."""
+"""«Звірка» installer and build: upgrades the old hub program in place, never packs the AI model.
+
+The «Рукопис» side of these checks lives in packages/handwriting/tests/test_packaging.py.
+"""
 
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PASSPORT_ISS = ROOT / "packages" / "passport" / "packaging" / "installer.iss"
-HANDWRITING_ISS = ROOT / "packages" / "handwriting" / "packaging" / "installer.iss"
 
 
 def _app_id(iss: str) -> str:
@@ -23,16 +25,6 @@ def test_passport_installer_upgrades_in_place():
     assert "gguf" not in iss  # no AI model in «Звірка»
 
 
-def test_installers_are_distinct_programs():
-    p = PASSPORT_ISS.read_text(encoding="utf-8")
-    r = HANDWRITING_ISS.read_text(encoding="utf-8")
-    assert _app_id(p) != _app_id(r)
-    assert r"DefaultDirName={localappdata}\Programs\Rukopys" in r
-    assert '#define AppName "Рукопис"' in r and "rukopys-setup-" in r
-    assert '#define AppExe "Rukopys.exe"' in r
-    assert "[InstallDelete]" in r and r'Name: "{app}\_internal"' in r
-
-
 PASSPORT_WF = ROOT / ".github" / "workflows" / "build-passport.yml"
 HANDWRITING_WF = ROOT / ".github" / "workflows" / "build-handwriting.yml"
 
@@ -44,9 +36,7 @@ def test_release_tags_do_not_trigger_builds():
     for tag in ("passport-installer-0.4.0", "handwriting-installer-0.4.0"):
         assert not any(fnmatch(tag, t) for t in triggers), tag  # a release must not start a build
     p = PASSPORT_WF.read_text(encoding="utf-8")
-    h = HANDWRITING_WF.read_text(encoding="utf-8")
     assert 'tags: ["passport-v*"]' in p and "passport-installer" in p
-    assert 'tags: ["handwriting-v*"]' in h and "handwriting-installer" in h
     assert "fetch_vlm_assets" not in p  # «Звірка» never packs the AI model
     assert not (ROOT / ".github" / "workflows" / "build-windows.yml").exists()
 

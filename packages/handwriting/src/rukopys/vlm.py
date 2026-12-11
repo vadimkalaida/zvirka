@@ -61,9 +61,9 @@ def _candidate_dirs() -> list[Path]:
     env = os.environ.get("ZVIRKA_VLM_DIR")
     if env:
         dirs.append(Path(env))
-    package_root = Path(__file__).resolve().parents[2]  # packages/handwriting in development
-    repo_root = package_root.parents[1]
-    dirs += [package_root / "packaging" / "vlm", repo_root / ".models"]
+    if not base:  # development only: the built app's own path may be as short as D:\Rukopys\…
+        package_root = Path(__file__).resolve().parents[2]  # packages/handwriting
+        dirs += [package_root / "packaging" / "vlm", package_root.parents[1] / ".models"]
     return dirs
 
 

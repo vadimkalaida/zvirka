@@ -192,3 +192,12 @@ def test_dev_model_folder_is_where_the_fetch_script_writes(monkeypatch):
     monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
     package_root = Path(vlm.__file__).resolve().parents[2]  # packages/handwriting
     assert package_root / "packaging" / "vlm" in vlm._candidate_dirs()
+
+
+def test_built_app_installed_right_under_a_drive_root_finds_its_model(monkeypatch, tmp_path):
+    # Installed to D:\Rukopys: the module sits at D:\Rukopys\_internal\rukopys\vlm.pyc, too shallow
+    # for the development folders' parents[...] lookups. The built app looks only in its bundle.
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(vlm, "__file__", str(Path("/Rukopys/_internal/rukopys/vlm.pyc")))
+    monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
+    assert vlm._candidate_dirs() == [tmp_path / "rukopys" / "vlm"]

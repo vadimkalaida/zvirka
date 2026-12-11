@@ -21,8 +21,6 @@ from zvirka_core.resources import bundled
 from . import strings_uk as S
 from .models import CheckResult, FieldId, Status, Verdict
 
-SELFTEST_DIR = Path(__file__).resolve().parent / "selftest"
-
 
 def _selftest_dir() -> Path:
     return bundled("passcheck", "selftest")
