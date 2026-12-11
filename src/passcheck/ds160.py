@@ -178,13 +178,26 @@ def extract_from_ocr(lines) -> Ds160Record:
     right = [ln for ln in lines if ln.x0 >= split_x]
 
     blocks = _label_blocks(left)
+    prev_end = float("-inf")
     for i, block in enumerate(blocks):
-        start = block.top - 0.6 * block.line_height
+        # Windows never overlap: on a small screenshot rows are ~1 line height apart, and the
+        # row above's value would otherwise land in both windows ("MARRIED 17 MAY 1988").
+        start = max(block.top - 0.6 * block.line_height, prev_end)
         if i + 1 < len(blocks):
-            end = blocks[i + 1].top - 0.3 * blocks[i + 1].line_height
+            # The smaller height: a two-line question's tall box below would cut this row off.
+            end = blocks[i + 1].top - 0.3 * min(block.line_height, blocks[i + 1].line_height)
         else:
             end = block.bottom + 1.5 * block.line_height
-        parts = sorted((ln for ln in right if start <= ln.cy < end), key=lambda ln: (ln.y0, ln.x0))
+        # A left-column line below this label that no label matched starts a new row (an
+        # unrecognized question): its value is not this field's ("UKRAINE NO").
+        new_row = min((ln.y0 for ln in left if ln.cy > block.bottom and ln.y0 < end), default=None)
+        if new_row is not None:
+            end = min(end, new_row - 0.3 * block.line_height)
+        prev_end = end
+        parts = sorted(
+            (ln for ln in right if start <= ln.cy < end and not _UI_NOISE.match(ln.text)),
+            key=lambda ln: (ln.y0, ln.x0),
+        )  # page heading ("Edit Personal Information") and buttons are no values
         _store(record, block.target, " ".join(p.text for p in parts))
     return record
 
