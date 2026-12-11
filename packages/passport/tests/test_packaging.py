@@ -31,3 +31,21 @@ def test_installers_are_distinct_programs():
     assert '#define AppName "Рукопис"' in r and "rukopys-setup-" in r
     assert '#define AppExe "Rukopys.exe"' in r
     assert "[InstallDelete]" in r and r'Name: "{app}\_internal"' in r
+
+
+PASSPORT_WF = ROOT / ".github" / "workflows" / "build-passport.yml"
+HANDWRITING_WF = ROOT / ".github" / "workflows" / "build-handwriting.yml"
+
+
+def test_release_tags_do_not_trigger_builds():
+    from fnmatch import fnmatch
+
+    triggers = ["passport-v*", "handwriting-v*"]
+    for tag in ("passport-installer-0.4.0", "handwriting-installer-0.4.0"):
+        assert not any(fnmatch(tag, t) for t in triggers), tag  # a release must not start a build
+    p = PASSPORT_WF.read_text(encoding="utf-8")
+    h = HANDWRITING_WF.read_text(encoding="utf-8")
+    assert 'tags: ["passport-v*"]' in p and "passport-installer" in p
+    assert 'tags: ["handwriting-v*"]' in h and "handwriting-installer" in h
+    assert "fetch_vlm_assets" not in p  # «Звірка» never packs the AI model
+    assert not (ROOT / ".github" / "workflows" / "build-windows.yml").exists()

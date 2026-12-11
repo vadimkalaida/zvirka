@@ -1,0 +1,52 @@
+name: build-passport
+
+# «Звірка» (passport ↔ DS-160). No AI model: a small installer and a quick build.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["passport-v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write # create the installer release
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Tests (shared code + «Звірка»)
+        run: uv run pytest packages/core/tests packages/passport/tests
+
+      - name: Build app (PyInstaller)
+        run: uv run pyinstaller packages/passport/packaging/passcheck.spec --noconfirm --distpath build/dist --workpath build/work
+
+      - name: Self-test the built app
+        run: build\dist\zvirka\zvirka-cli.exe --self-test
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" | Sort-Object FullName | Select-Object -Last 1 }
+          & $iscc.FullName packages\passport\packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      # Only main or a «Звірка» version tag may replace the release (not a dispatch from another
+      # branch). See scripts/publish_release.sh for why it is a release, not an Actions artifact.
+      - name: Publish installer as a release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/passport-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: cd build/installer && ../../scripts/publish_release.sh zvirka-setup passport-installer «Звірка»

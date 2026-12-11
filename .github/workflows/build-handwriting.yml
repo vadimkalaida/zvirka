@@ -1,0 +1,70 @@
+name: build-handwriting
+
+# «Рукопис» (handwriting → text) with the bundled offline AI model (~3 GB installer).
+on:
+  workflow_dispatch:
+  push:
+    tags: ["handwriting-v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write # create the installer release
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Tests (shared code + «Рукопис»)
+        run: uv run pytest packages/core/tests packages/handwriting/tests
+
+      - name: Cache AI model + llama.cpp runtime
+        uses: actions/cache@v4
+        with:
+          path: packages/handwriting/packaging/vlm
+          key: vlm-${{ hashFiles('packages/handwriting/packaging/vlm_assets.json') }}
+
+      - name: Fetch AI model + llama.cpp (checksum-verified)
+        run: uv run python packages/handwriting/scripts/fetch_vlm_assets.py --windows-runtime
+
+      - name: Build app (PyInstaller)
+        run: uv run pyinstaller packages/handwriting/packaging/rukopys.spec --noconfirm --distpath build/dist --workpath build/work
+
+      - name: Self-test the built app (OCR + AI model installed)
+        run: build\dist\rukopys\rukopys-cli.exe --self-test
+
+      - name: AI handwriting smoke test (built app, offline flag)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $out = & build\dist\rukopys\rukopys-cli.exe packages\handwriting\tests\fixtures\handwriting_sample.png --ai
+          $out
+          if (-not ($out -match "Шевченка")) { throw "AI handwriting output does not contain expected text" }
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco upgrade innosetup -y --no-progress   # 6.5.2+ needed for a >2 GB single installer
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
+          if (-not $iscc) { throw "ISCC.exe not found" }
+          & $iscc.FullName packages\handwriting\packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+      # Only main or a «Рукопис» version tag may replace the release (not a dispatch from another
+      # branch). See scripts/publish_release.sh for why it is a release split into parts.
+      - name: Publish installer as a release (parts under 2 GiB)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/handwriting-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: cd build/installer && ../../scripts/publish_release.sh rukopys-setup handwriting-installer «Рукопис»
