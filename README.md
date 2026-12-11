@@ -56,7 +56,7 @@ shows mismatches. No network access, ever.*
 
 ### Встановлення на Windows
 
-1. Запустіть `zvirka-setup-0.3.2.exe` (~3 ГБ — разом з моделлю ШІ). Права адміністратора не потрібні.
+1. Запустіть `zvirka-setup-0.3.3.exe` (~3 ГБ — разом з моделлю ШІ). Права адміністратора не потрібні.
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
 3. Перевірка встановлення: меню Пуск → «Перевірити встановлення (самоперевірка)» — має
@@ -88,9 +88,9 @@ uv run python scripts/make_fixtures.py   # re-render synthetic test fixtures (us
     don't count toward the Actions storage quota, which one ~3 GB artifact exhausts).
   - **Download the installer** (joins the parts and verifies the result):
     ```
-    gh release download installer-0.3.2 -D zvirka-installer && cd zvirka-installer \
-      && cat zvirka-setup-0.3.2.exe.part-* > zvirka-setup-0.3.2.exe \
-      && shasum -a 256 -c zvirka-setup-0.3.2.exe.sha256
+    gh release download installer-0.3.3 -D zvirka-installer && cd zvirka-installer \
+      && cat zvirka-setup-0.3.3.exe.part-* > zvirka-setup-0.3.3.exe \
+      && shasum -a 256 -c zvirka-setup-0.3.3.exe.sha256
     ```
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6: `uv sync`, the PyInstaller command
     above, then `iscc packaging\installer.iss`.
