@@ -20,7 +20,6 @@ QLabel#PasteBadge { color: #2f6fdf; font-weight: 600; }
 QPushButton#CheckButton { font-size: 17px; font-weight: 700; padding: 10px 28px;
     background: #2f6fdf; color: white; border-radius: 8px; }
 QPushButton#CheckButton:disabled { background: #b8c4d8; }
-QPushButton#NewClientButton { font-size: 15px; padding: 10px 18px; }
 QPushButton#DeepScanButton { font-size: 14px; padding: 8px 14px; color: #1f4aa0;
     border: 1px solid #9db5e6; border-radius: 7px; background: #f2f6fd; }
 QPushButton#DeepScanButton:disabled { color: #9aa4b2; border-color: #d5dbe5; }
@@ -28,7 +27,7 @@ QLabel#OfflineNote { color: #5b6573; font-size: 12px; }
 """
 
 
-def apply_light_style(app: QApplication, extra_style: str = "") -> None:
+def apply_light_style(app: QApplication) -> None:
     """Fixed light palette so result colors stay readable regardless of OS dark mode."""
     app.setStyle("Fusion")
     pal = QPalette()
@@ -41,7 +40,7 @@ def apply_light_style(app: QApplication, extra_style: str = "") -> None:
     pal.setColor(QPalette.ColorRole.ButtonText, QColor("#1a1a1a"))
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#7a8494"))
     app.setPalette(pal)
-    app.setStyleSheet(BASE_STYLE + extra_style)
+    app.setStyleSheet(BASE_STYLE)
 
 
 def run_app(app_name: str, icon: Path, make_window: Callable[[], QMainWindow]) -> int:

@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          $out = & build\dist\rukopys\rukopys-cli.exe packages\handwriting\tests\fixtures\handwriting_sample.png --ai
+          $out = & build\dist\rukopys\rukopys-cli.exe packages\handwriting\src\rukopys\selftest\handwriting_sample.png --ai
           $out
           if (-not ($out -match "Шевченка")) { throw "AI handwriting output does not contain expected text" }
 

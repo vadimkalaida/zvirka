@@ -64,7 +64,7 @@ class PassportPage(QWidget):
         self.check_btn.setObjectName("CheckButton")
         self.check_btn.clicked.connect(self.run_check)
         self.new_btn = QPushButton(S.NEW_CLIENT_BUTTON)
-        self.new_btn.setObjectName("NewClientButton")
+        self.new_btn.setStyleSheet("font-size: 15px; padding: 10px 18px;")  # «Звірка» only
         self.new_btn.clicked.connect(self.new_client)
         note = QLabel(f"🔒 {S.OFFLINE_NOTE}")
         note.setObjectName("OfflineNote")

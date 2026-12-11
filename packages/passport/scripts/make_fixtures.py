@@ -3,7 +3,9 @@
 Usage (macOS, uses the system Verdana font like the DS-160 site):
     uv run python scripts/make_fixtures.py
 
-Writes PNGs into tests/fixtures/. The rendered PNGs are committed, so tests don't need fonts.
+Writes PNGs into tests/fixtures/; the two DS-160 specimen pages go into the bundled self-test
+folder (src/passcheck/selftest/), which the tests read too. The rendered PNGs are committed, so
+tests don't need fonts.
 The "specimen" set matches the public-domain Ukrainian passport specimen
 (tests/fixtures/ua_passport_specimen.jpg: TKACHENKO MARIANA, XX000000).
 """
@@ -16,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT = "/System/Library/Fonts/Supplemental/Verdana.ttf"
 OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
+SELFTEST = Path(__file__).resolve().parent.parent / "src" / "passcheck" / "selftest"
 
 LABEL_COLOR = (130, 130, 130)
 VALUE_COLOR = (20, 20, 20)
@@ -142,10 +145,10 @@ def render_id_card(path: Path) -> None:
 
 def main() -> None:
     render_id_card(OUT / "pol_id_card_synthetic.png")
-    render(SPECIMEN_PERSONAL, OUT / "ds160_specimen_personal.png")
+    render(SPECIMEN_PERSONAL, SELFTEST / "ds160_specimen_personal.png")
     render(
         SPECIMEN_PASSPORT,
-        OUT / "ds160_specimen_passport.png",
+        SELFTEST / "ds160_specimen_passport.png",
         title="Edit Passport/Travel Document Information",
     )
     (OUT / "ds160_specimen_paste.txt").write_text(

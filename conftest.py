@@ -8,7 +8,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent
 FIXTURE_DIRS = [
-    ROOT / "packages" / p / "tests" / "fixtures" for p in ("core", "passport", "handwriting")
+    *(ROOT / "packages" / p / "tests" / "fixtures" for p in ("core", "passport", "handwriting")),
+    # Specimens the built programs carry for --self-test: one copy serves the tests too.
+    ROOT / "packages" / "passport" / "src" / "passcheck" / "selftest",
+    ROOT / "packages" / "handwriting" / "src" / "rukopys" / "selftest",
 ]
 PRIVATE = ROOT / "samples" / "private"
 
