@@ -1,32 +1,27 @@
-# PyInstaller spec — one folder containing two executables sharing the same libraries:
+# PyInstaller spec of «Звірка» — one folder containing two executables sharing the same libraries:
 #   Zvirka      (windowed GUI for daily use)
 #   zvirka-cli  (console: `zvirka-cli --self-test`, `zvirka-cli check ...`)
-# Build:  uv run pyinstaller packaging/passcheck.spec --noconfirm
+# Build:  uv run pyinstaller packages/passport/packaging/passcheck.spec --noconfirm
 # -*- mode: python ; coding: utf-8 -*-
 import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files
 
-ROOT = Path(SPECPATH).parent
-PKG = ROOT / "src" / "passcheck"
+PACKAGING = Path(SPECPATH)  # packages/passport/packaging
+PACKAGES = PACKAGING.parents[1]
+CORE = PACKAGES / "core" / "src" / "zvirka_core"
+PKG = PACKAGES / "passport" / "src" / "passcheck"
 
+# Data files go under their package's name: zvirka_core.resources.bundled() finds them there.
 datas = [
-    (str(PKG / "ocr" / "models"), "passcheck/ocr/models"),
+    (str(CORE / "ocr" / "models"), "zvirka_core/ocr/models"),
+    (str(CORE / "data"), "zvirka_core/data"),  # Ukrainian places gazetteer
     (str(PKG / "selftest"), "passcheck/selftest"),
-    (str(PKG / "data"), "passcheck/data"),  # Ukrainian places gazetteer
     (str(PKG / "ui" / "assets"), "passcheck/ui/assets"),  # window icon
 ]
-# Offline AI handwriting model + llama.cpp runtime (fetched & checksum-verified by
-# scripts/fetch_vlm_assets.py before the build; optional so dev builds work without it).
-VLM = ROOT / "packaging" / "vlm"
-if (VLM / "models").is_dir():
-    datas.append((str(VLM / "models"), "passcheck/vlm/models"))
-if (VLM / "bin").is_dir():
-    datas.append((str(VLM / "bin"), "passcheck/vlm/bin"))
-ICON = str(ROOT / "packaging" / ("zvirka.ico" if sys.platform == "win32" else "zvirka.icns"))
+ICON = str(PACKAGING / ("zvirka.ico" if sys.platform == "win32" else "zvirka.icns"))
 datas += collect_data_files("pycountry")
-datas += collect_data_files("docx")  # python-docx default template (Word export)
 
 # Qt modules we never use (keeps the install small).
 excludes = [
@@ -37,12 +32,12 @@ excludes = [
     "PySide6.QtNetworkAuth", "PySide6.QtPositioning", "PySide6.QtLocation", "PySide6.QtSensors",
     "PySide6.QtSerialPort", "PySide6.QtSql", "PySide6.QtTest", "PySide6.QtWebSockets",
     "PySide6.QtWebChannel", "PySide6.QtDesigner", "PySide6.QtHelp", "PySide6.QtOpenGL",
-    "tkinter", "matplotlib", "IPython", "pytest",
+    "tkinter", "matplotlib", "IPython", "pytest", "rukopys", "docx",
 ]
 
 a = Analysis(
-    [str(ROOT / "packaging" / "launch.py")],
-    pathex=[str(ROOT / "src")],
+    [str(PACKAGING / "launch.py")],
+    pathex=[str(PACKAGES / "passport" / "src"), str(PACKAGES / "core" / "src")],
     datas=datas,
     hiddenimports=["passcheck.ui.main_window", "passcheck.cli"],
     excludes=excludes,
