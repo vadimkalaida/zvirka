@@ -49,3 +49,20 @@ def test_release_tags_do_not_trigger_builds():
     assert 'tags: ["handwriting-v*"]' in h and "handwriting-installer" in h
     assert "fetch_vlm_assets" not in p  # «Звірка» never packs the AI model
     assert not (ROOT / ".github" / "workflows" / "build-windows.yml").exists()
+
+
+def test_publish_script_runs_on_the_windows_runner():
+    # The Windows runner checks files out with CRLF unless told otherwise; bash can't run a CRLF
+    # script ("bash\r: No such file"). LF is pinned, and the script is run through bash.
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert re.search(r"^\*\.sh\s+text\s+eol=lf\s*$", attrs, re.M)
+    for wf in (PASSPORT_WF, HANDWRITING_WF):
+        assert "bash ../../scripts/publish_release.sh" in wf.read_text(encoding="utf-8"), wf.name
+
+
+def test_passport_build_uses_a_current_inno_setup():
+    # The .iss needs Inno 6.3+ (ArchitecturesAllowed=x64compatible); the runner's preinstalled one
+    # is not pinned, so the build upgrades it as the 0.3.x builds did.
+    wf = PASSPORT_WF.read_text(encoding="utf-8")
+    assert "choco upgrade innosetup" in wf
+    assert 'throw "ISCC.exe not found"' in wf

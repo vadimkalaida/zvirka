@@ -67,4 +67,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: cd build/installer && ../../scripts/publish_release.sh rukopys-setup handwriting-installer «Рукопис»
+        run: cd build/installer && bash ../../scripts/publish_release.sh rukopys-setup handwriting-installer «Рукопис»

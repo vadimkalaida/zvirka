@@ -36,8 +36,9 @@ jobs:
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
+          choco upgrade innosetup -y --no-progress   # 6.3+ needed (ArchitecturesAllowed=x64compatible)
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
-          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" | Sort-Object FullName | Select-Object -Last 1 }
+          if (-not $iscc) { throw "ISCC.exe not found" }
           & $iscc.FullName packages\passport\packaging\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
@@ -49,4 +50,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: cd build/installer && ../../scripts/publish_release.sh zvirka-setup passport-installer «Звірка»
+        run: cd build/installer && bash ../../scripts/publish_release.sh zvirka-setup passport-installer «Звірка»

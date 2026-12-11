@@ -183,3 +183,12 @@ def test_real_model_reads_handwriting_sample(engine, fixture_image):
     assert runtime is not None
     result = recognize_ai(engine, [fixture_image("handwriting_sample.png")], runtime)
     assert "Шевченка" in result.text and "Київ" in result.text
+
+
+def test_dev_model_folder_is_where_the_fetch_script_writes(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.delattr("sys._MEIPASS", raising=False)
+    monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
+    package_root = Path(vlm.__file__).resolve().parents[2]  # packages/handwriting
+    assert package_root / "packaging" / "vlm" in vlm._candidate_dirs()
