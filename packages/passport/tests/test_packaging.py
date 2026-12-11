@@ -18,7 +18,8 @@ def test_passport_installer_upgrades_in_place():
     iss = PASSPORT_ISS.read_text(encoding="utf-8")
     assert _app_id(iss) == "{{6B0E3B8C-5D2F-4E7A-9C51-2F8A7D3E4B10}"  # the 0.3.x hub's AppId
     assert r"DefaultDirName={localappdata}\Programs\Zvirka" in iss
-    assert "[InstallDelete]" in iss and r'Name: "{app}\_internal"' in iss  # old AI model, stale files
+    # The old AI model and stale hub files go before the new files are copied.
+    assert "[InstallDelete]" in iss and r'Name: "{app}\_internal"' in iss
     assert "gguf" not in iss  # no AI model in «Звірка»
 
 
