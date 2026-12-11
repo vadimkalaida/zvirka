@@ -4,7 +4,10 @@ The «Рукопис» side of these checks lives in packages/handwriting/tests/
 """
 
 import re
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 PASSPORT_ISS = ROOT / "packages" / "passport" / "packaging" / "installer.iss"
@@ -58,6 +61,12 @@ def test_passport_build_uses_a_current_inno_setup():
     assert 'throw "ISCC.exe not found"' in wf
 
 
+# Runs the script under a POSIX bash with a fake `gh` first on PATH. On the Windows runner a bare
+# "bash" from Python may be the WSL launcher, not Git Bash; there the workflow's own Git Bash step
+# runs the real script instead.
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX bash + PATH")
+
+
 def _publish(tmp_path, monkeypatch, size, part_bytes=None):
     """Run scripts/publish_release.sh on a fake installer; return the `gh` calls it made."""
     import os
@@ -86,6 +95,7 @@ def _publish(tmp_path, monkeypatch, size, part_bytes=None):
     return create[0], sorted(p.name for p in work.iterdir())
 
 
+@posix_only
 def test_small_installer_is_published_as_a_plain_exe(tmp_path, monkeypatch):
     # «Звірка» is ~105 MB: one file the user can run, not a lone ".part-00" to rename.
     create, files = _publish(tmp_path, monkeypatch, 5 * 1024 * 1024)
@@ -93,6 +103,7 @@ def test_small_installer_is_published_as_a_plain_exe(tmp_path, monkeypatch):
     assert ".part-" not in create and not any(".part-" in f for f in files)
 
 
+@posix_only
 def test_installer_over_the_release_file_limit_is_split(tmp_path, monkeypatch):
     # Same rule as the real 1900 MiB limit, scaled down so the test writes kilobytes, not GiB.
     create, files = _publish(tmp_path, monkeypatch, 3000, part_bytes=2000)
