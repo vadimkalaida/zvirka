@@ -532,14 +532,10 @@ version = "0.3.3"
 source = { editable = "packages/passport" }
 dependencies = [
     { name = "zvirka-core" },
-    { name = "zvirka-handwriting" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "zvirka-core", editable = "packages/core" },
-    { name = "zvirka-handwriting", editable = "packages/handwriting" },
-]
+requires-dist = [{ name = "zvirka-core", editable = "packages/core" }]
 
 [[package]]
 name = "zvirka-workspace"

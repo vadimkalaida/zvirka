@@ -1,7 +1,6 @@
 """All Ukrainian user-facing text (R18). Nothing user-visible is hardcoded elsewhere."""
 
 from zvirka_core.strings_uk import (  # noqa: F401 (re-exported: S.<NAME> in this program)
-    BACK_TO_MENU,
     BROWSE_BUTTON,
     ERROR_IMAGE_LOAD,
     ERROR_UNEXPECTED,
@@ -93,12 +92,3 @@ COL_DS160 = "DS-160"
 COL_PASSPORT = "Паспорт"
 COL_STATUS = "Результат"
 COL_NOTE = "Примітка"
-
-# --- hub (start screen)
-HUB_SUBTITLE = "Офлайн-помічник для оформлення віз"
-HUB_PASSPORT_TITLE = "🛂  Паспорт ↔ DS-160"
-HUB_PASSPORT_DESC = "Звірити дані анкети DS-160\nз фото паспорта чи ID-картки"
-HUB_HW_TITLE = "✍️  Рукопис → текст"
-HUB_HW_DESC = "Перетворити фото рукописного тексту\nу документ .docx або .txt"
-TOOL_PASSPORT_TITLE = "Паспорт ↔ DS-160"
-TOOL_HANDWRITING_TITLE = "Рукопис → текст"

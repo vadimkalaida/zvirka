@@ -8,4 +8,3 @@ IMAGE_FILTER = "Зображення (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.ti
 ERROR_IMAGE_LOAD = "Не вдалося відкрити зображення"
 ERROR_UNEXPECTED = "Сталася неочікувана помилка під час перевірки"
 OFFLINE_NOTE = "Працює без інтернету. Дані нікуди не надсилаються і не зберігаються."
-BACK_TO_MENU = "← Меню"

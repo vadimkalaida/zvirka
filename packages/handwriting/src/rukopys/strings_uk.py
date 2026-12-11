@@ -7,7 +7,7 @@ from zvirka_core.strings_uk import (  # noqa: F401 (re-exported: S.<NAME> in thi
 )
 
 APP_NAME = "Рукопис"
-TOOL_HANDWRITING_TITLE = "Рукопис → текст"
+APP_TITLE = "Рукопис — рукописний текст → .docx / .txt"
 HW_LOADING = "Завантаження…"
 
 HW_PHOTOS_TITLE = "1. Фото сторінок"

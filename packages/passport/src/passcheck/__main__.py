@@ -1,4 +1,4 @@
-"""Entry point: GUI by default; `check` / `handwriting` / `--self-test` on the command line."""
+"""Entry point: GUI by default; `check` / `--self-test` on the command line."""
 
 from __future__ import annotations
 

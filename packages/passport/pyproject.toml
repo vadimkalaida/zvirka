@@ -5,7 +5,6 @@ description = "«Звірка»: offline checker, DS-160 data vs passport/ID (Uk
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "zvirka-core",
-    "zvirka-handwriting",  # temporary: the hub links to «Рукопис» until the two windows split
 ]
 
 [project.scripts]
@@ -13,7 +12,6 @@ passcheck = "passcheck.__main__:main"
 
 [tool.uv.sources]
 zvirka-core = { workspace = true }
-zvirka-handwriting = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

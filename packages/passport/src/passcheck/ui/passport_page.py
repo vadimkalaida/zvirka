@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QGroupBox,
@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zvirka_core.ui.common import page_header
 from zvirka_core.ui.input_zone import ImageZone
 
 from .. import strings_uk as S
@@ -27,8 +26,6 @@ from .worker import CheckWorker
 
 class PassportPage(QWidget):
     """Tool 1: DS-160 ↔ passport check (flow F1)."""
-
-    back_requested = Signal()
 
     def __init__(self, engine=None, parent=None):
         super().__init__(parent)
@@ -90,7 +87,6 @@ class PassportPage(QWidget):
         split.setSizes([380, 520])
         outer = QVBoxLayout(self)
         outer.setContentsMargins(8, 4, 8, 8)
-        outer.addLayout(page_header(S.TOOL_PASSPORT_TITLE, self.back_requested.emit))
         outer.addWidget(split, 1)
 
         # --- paste routing: last clicked zone gets Ctrl/Cmd+V

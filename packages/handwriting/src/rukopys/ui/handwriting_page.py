@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QElapsedTimer, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QTextCursor, QTextFormat
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from zvirka_core.ui.common import page_header
 from zvirka_core.ui.input_zone import ImageZone
 
 from .. import strings_uk as S
@@ -30,8 +29,6 @@ UNCERTAIN_BG = QColor("#fff1a8")
 
 
 class HandwritingPage(QWidget):
-    back_requested = Signal()
-
     def __init__(self, engine=None, parent=None):
         super().__init__(parent)
         self.engine = engine
@@ -104,7 +101,6 @@ class HandwritingPage(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(8, 4, 8, 8)
-        outer.addLayout(page_header(S.TOOL_HANDWRITING_TITLE, self.back_requested.emit))
         outer.addWidget(split, 1)
         self.zone.set_active(True)
         self._update_buttons()
