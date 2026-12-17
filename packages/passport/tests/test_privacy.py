@@ -46,3 +46,20 @@ def test_no_http_client_libraries_loaded(engine, fixture_image):
     _run(engine, fixture_image)
     for mod in ("requests", "httpx", "urllib3", "aiohttp"):
         assert mod not in sys.modules, f"{mod} imported — possible network code path"
+
+
+def test_check_and_window_never_load_update_code():
+    """A check and an open window must never load the network code (only the button may)."""
+    import subprocess
+
+    code = (
+        "import os, sys; os.environ['QT_QPA_PLATFORM']='offscreen';"
+        "from passcheck.cli import main; main(['--self-test']);"
+        "from PySide6.QtWidgets import QApplication; app=QApplication([]);"
+        "from passcheck.ui.main_window import MainWindow; w=MainWindow(); w.show(); w.close();"
+        "names=('zvirka_core.updater','zvirka_core.ui.update_dialog');"
+        "bad=[m for m in names if m in sys.modules];"
+        "print('LOADED', bad)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=900)
+    assert "LOADED []" in out.stdout, out.stdout + out.stderr

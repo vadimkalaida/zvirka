@@ -95,3 +95,20 @@ def test_ai_mode_runs_offline_and_leaves_nothing_behind(
     assert not any(watched.iterdir()) and not any(work.iterdir())
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "Іваненко" not in logged
+
+
+def test_check_and_window_never_load_update_code():
+    """A check and an open window must never load the network code (only the button may)."""
+    import subprocess
+
+    code = (
+        "import os, sys; os.environ['QT_QPA_PLATFORM']='offscreen';"
+        "from rukopys.cli import main; main(['--self-test']);"
+        "from PySide6.QtWidgets import QApplication; app=QApplication([]);"
+        "from rukopys.ui.main_window import MainWindow; w=MainWindow(); w.show(); w.close();"
+        "names=('zvirka_core.updater','zvirka_core.ui.update_dialog');"
+        "bad=[m for m in names if m in sys.modules];"
+        "print('LOADED', bad)"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=900)
+    assert "LOADED []" in out.stdout, out.stdout + out.stderr
