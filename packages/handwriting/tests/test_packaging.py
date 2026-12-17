@@ -35,3 +35,78 @@ def test_handwriting_release_tag_does_not_trigger_a_build():
     assert 'tags: ["handwriting-v*"]' in wf and "handwriting-installer" in wf
     assert not fnmatch("handwriting-installer-0.4.0", "handwriting-v*")
     assert "bash ../../scripts/publish_release.sh" in wf
+
+
+# ------------------------------------------------------------------ update variants
+
+
+def _variants(iss: str) -> tuple[str, str]:
+    """(full, update-only) text of the installer script: the #ifdef UpdateOnly branches."""
+    full, upd, state = [], [], "both"
+    for line in iss.splitlines():
+        t = line.strip()
+        if t == "#ifdef UpdateOnly":
+            state = "upd"
+        elif t == "#ifndef UpdateOnly":
+            state = "full"
+        elif t == "#else":
+            state = {"upd": "full", "full": "upd"}[state]
+        elif t == "#endif" and state != "both":
+            state = "both"
+        else:
+            if state in ("both", "full"):
+                full.append(line)
+            if state in ("both", "upd"):
+                upd.append(line)
+    return "\n".join(full), "\n".join(upd)
+
+
+def _deletes(text: str) -> str:
+    return "\n".join(ln for ln in text.splitlines() if ln.startswith("Type: filesandordirs"))
+
+
+def test_update_only_installer_never_touches_the_model():
+    full, upd = _variants(HANDWRITING_ISS.read_text(encoding="utf-8"))
+    out = re.search(r"^OutputBaseFilename=(.+)$", upd, re.M).group(1)
+    assert out.startswith("rukopys-update-")
+    assert r'DestDir: "{app}\models"' not in upd  # no model files are installed
+    assert r"{app}\models" not in _deletes(upd)  # ...and none is deleted
+    assert r'Name: "{app}\_internal"' in _deletes(upd)
+    # safety net: refuse (and reopen the old program) unless the same model is installed
+    assert "InitializeSetup" in upd and "model_id.txt" in upd and "Inno Setup: App Path" in upd
+    assert "{#ModelId}" in upd
+
+
+def test_full_installer_replaces_the_model_and_records_its_id():
+    full, _ = _variants(HANDWRITING_ISS.read_text(encoding="utf-8"))
+    out = re.search(r"^OutputBaseFilename=(.+)$", full, re.M).group(1)
+    assert out.startswith("rukopys-setup-")
+    assert r'Name: "{app}\models"' in _deletes(full)
+    assert r'DestDir: "{app}\models"' in full and "nocompression" in full
+    assert "model_id.txt" in full and "{#ModelId}" in full
+    assert "InitializeSetup" not in full
+
+
+def test_installer_requires_the_model_id_define():
+    iss = HANDWRITING_ISS.read_text(encoding="utf-8")
+    assert "#ifndef ModelId" in iss and "#error" in iss
+
+
+def test_installer_checks_the_same_model_files_the_program_loads():
+    from rukopys import vlm
+
+    iss = HANDWRITING_ISS.read_text(encoding="utf-8")
+    assert vlm.MODEL_FILE in iss and vlm.MMPROJ_FILE in iss
+
+
+def test_app_id_bare_matches_app_id():
+    iss = HANDWRITING_ISS.read_text(encoding="utf-8")
+    bare = re.search(r'#define AppIdBare "(.+)"', iss).group(1)
+    assert _app_id(iss) == "{" + bare  # AppId doubles the leading brace
+
+
+def test_silent_update_reopens_the_program_only_when_asked():
+    for path in (PASSPORT_ISS, HANDWRITING_ISS):
+        t = path.read_text(encoding="utf-8")
+        assert "Check: WizardSilent and ShouldRelaunch" in t and "/RELAUNCH" in t
+        assert "skipifsilent" in t  # a manual install still offers "launch"
