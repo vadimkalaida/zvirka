@@ -168,7 +168,7 @@ def test_repeated_crash_without_text_is_an_error(fake_runtime, monkeypatch):
 
 
 def test_locate_returns_none_without_model(tmp_path, monkeypatch):
-    monkeypatch.setattr(vlm, "_candidate_dirs", lambda: [tmp_path])
+    monkeypatch.setattr(vlm, "_model_dirs", lambda: [tmp_path])
     assert vlm.locate() is None
 
 
@@ -191,13 +191,44 @@ def test_dev_model_folder_is_where_the_fetch_script_writes(monkeypatch):
     monkeypatch.delattr("sys._MEIPASS", raising=False)
     monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
     package_root = Path(vlm.__file__).resolve().parents[2]  # packages/handwriting
-    assert package_root / "packaging" / "vlm" in vlm._candidate_dirs()
+    assert package_root / "packaging" / "vlm" / "models" in vlm._model_dirs()
+
+
+def _frozen_app(monkeypatch, tmp_path, *, with_models=True):
+    app = tmp_path / "Rukopys"
+    meipass = app / "_internal"
+    if with_models:
+        (app / "models").mkdir(parents=True)
+        for f in (vlm.MODEL_FILE, vlm.MMPROJ_FILE):
+            (app / "models" / f).write_bytes(b"x")
+    exe_name = "llama-mtmd-cli.exe" if sys.platform == "win32" else "llama-mtmd-cli"
+    exe = meipass / "rukopys" / "vlm" / "bin" / exe_name
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"x")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(meipass), raising=False)
+    monkeypatch.setattr(sys, "executable", str(app / "Rukopys.exe"))
+    monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
+    return app, exe
+
+
+def test_built_app_finds_model_next_to_the_exe_and_runtime_in_the_bundle(monkeypatch, tmp_path):
+    app, exe = _frozen_app(monkeypatch, tmp_path)
+    rt = vlm.locate()
+    assert rt.model == app / "models" / vlm.MODEL_FILE
+    assert rt.mmproj == app / "models" / vlm.MMPROJ_FILE
+    assert rt.binary == exe
+
+
+def test_built_app_without_models_folder_has_no_ai(monkeypatch, tmp_path):
+    _frozen_app(monkeypatch, tmp_path, with_models=False)
+    monkeypatch.setattr(vlm.shutil, "which", lambda name: None)
+    assert vlm.locate() is None
 
 
 def test_built_app_installed_right_under_a_drive_root_finds_its_model(monkeypatch, tmp_path):
-    # Installed to D:\Rukopys: the module sits at D:\Rukopys\_internal\rukopys\vlm.pyc, too shallow
-    # for the development folders' parents[...] lookups. The built app looks only in its bundle.
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    # Installed to D:\Rukopys: the module sits at D:\Rukopys\_internal\rukopys\vlm.pyc, too
+    # shallow for the development folders' parents[...] lookups: none of them may be used.
+    _frozen_app(monkeypatch, tmp_path)
     monkeypatch.setattr(vlm, "__file__", str(Path("/Rukopys/_internal/rukopys/vlm.pyc")))
-    monkeypatch.delenv("ZVIRKA_VLM_DIR", raising=False)
-    assert vlm._candidate_dirs() == [tmp_path / "rukopys" / "vlm"]
+    assert vlm.locate() is not None

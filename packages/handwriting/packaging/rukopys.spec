@@ -25,8 +25,8 @@ datas = [
 # packages/handwriting/scripts/fetch_vlm_assets.py before the build; optional so dev builds work
 # without it).
 VLM = PACKAGING / "vlm"
-if (VLM / "models").is_dir():
-    datas.append((str(VLM / "models"), "rukopys/vlm/models"))
+# The model itself is NOT bundled: the installer puts it in {app}\models (next to the exe) so a
+# program-only update can leave it alone. The runtime is small and stays in the bundle.
 if (VLM / "bin").is_dir():
     datas.append((str(VLM / "bin"), "rukopys/vlm/bin"))
 ICON = str(PACKAGING / ("rukopys.ico" if sys.platform == "win32" else "rukopys.icns"))

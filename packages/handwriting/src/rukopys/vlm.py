@@ -53,38 +53,59 @@ class Runtime:
     mmproj: Path
 
 
-def _candidate_dirs() -> list[Path]:
-    dirs = []
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        dirs.append(bundled("rukopys", "vlm"))
+def _frozen() -> bool:
+    return getattr(sys, "frozen", False) or getattr(sys, "_MEIPASS", None) is not None
+
+
+def _model_dirs() -> list[Path]:
+    """Folders that may hold the two model files. The built app keeps them next to its exe, in
+    {app}\\models, so a program-only update (which replaces _internal) leaves them alone."""
+    dirs: list[Path] = []
+    if _frozen():
+        dirs.append(Path(sys.executable).parent / "models")
     env = os.environ.get("ZVIRKA_VLM_DIR")
     if env:
-        dirs.append(Path(env))
-    if not base:  # development only: the built app's own path may be as short as D:\Rukopys\…
+        dirs += [Path(env) / "models", Path(env)]
+    if not _frozen():  # development only: the built app's own path may be as short as D:\\Rukopys
         package_root = Path(__file__).resolve().parents[2]  # packages/handwriting
-        dirs += [package_root / "packaging" / "vlm", package_root.parents[1] / ".models"]
+        dev = package_root.parents[1] / ".models"
+        dirs += [package_root / "packaging" / "vlm" / "models", dev / "models", dev]
+    return dirs
+
+
+def _runtime_dirs() -> list[Path]:
+    """Folders that may hold the llama.cpp binary (small, part of the program: in the bundle)."""
+    dirs: list[Path] = []
+    if _frozen():
+        dirs.append(bundled("rukopys", "vlm", "bin"))
+    env = os.environ.get("ZVIRKA_VLM_DIR")
+    if env:
+        dirs.append(Path(env) / "bin")
+    if not _frozen():
+        dirs.append(Path(__file__).resolve().parents[2] / "packaging" / "vlm" / "bin")
     return dirs
 
 
 def locate() -> Runtime | None:
-    """Find the bundled model + llama.cpp binary; None if the AI mode isn't installed."""
+    """Find the AI model + llama.cpp binary; None if the AI mode isn't installed."""
     exe = "llama-mtmd-cli.exe" if sys.platform == "win32" else "llama-mtmd-cli"
-    for d in _candidate_dirs():
-        model = next((p for p in (d / "models" / MODEL_FILE, d / MODEL_FILE) if p.is_file()), None)
-        mmproj = next(
-            (p for p in (d / "models" / MMPROJ_FILE, d / MMPROJ_FILE) if p.is_file()), None
-        )
-        if not (model and mmproj):
-            continue
-        binary = d / "bin" / exe
-        if not binary.is_file():
-            found = shutil.which(exe)  # development: Homebrew / PATH
-            if not found:
-                continue
-            binary = Path(found)
-        return Runtime(binary, model, mmproj)
-    return None
+    found = next(
+        (
+            (d / MODEL_FILE, d / MMPROJ_FILE)
+            for d in _model_dirs()
+            if (d / MODEL_FILE).is_file() and (d / MMPROJ_FILE).is_file()
+        ),
+        None,
+    )
+    if found is None:
+        return None
+    binary = next((d / exe for d in _runtime_dirs() if (d / exe).is_file()), None)
+    if binary is None:
+        on_path = shutil.which(exe)  # development: Homebrew / PATH
+        if not on_path:
+            return None
+        binary = Path(on_path)
+    return Runtime(binary, *found)
 
 
 def prepare(image: np.ndarray, ocr_lines=None) -> np.ndarray:
