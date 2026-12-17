@@ -61,3 +61,82 @@ def write_models(app_dir, model_id: str) -> None:
     (m / "model_id.txt").write_text(model_id)
     for f in RK_FILES:
         (m / f).write_bytes(b"x")
+
+
+# ------------------------------------------------------------------ fake download server
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+from zvirka_core.updater import Package, Part  # noqa: E402
+
+
+class FakeServer:
+    """127.0.0.1 server: honours Range, can drop the connection mid-body, can redirect."""
+
+    def __init__(self):
+        self.payload = b""
+        self.requests: list = []
+        self._drop_bytes = 0
+        self._drop_times = 0
+        self._redirect: str | None = None
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):  # noqa: N802
+                outer.requests.append(self)
+                if outer._redirect:
+                    self.send_response(302)
+                    self.send_header("Location", outer._redirect)
+                    self.end_headers()
+                    return
+                data = outer.payload
+                part = int(self.path.rsplit("/", 1)[-1])
+                n = outer.part_size
+                data = data[part * n : (part + 1) * n]
+                start = 0
+                rng = self.headers.get("Range")
+                if rng:
+                    start = int(rng.split("=")[1].split("-")[0])
+                    self.send_response(206)
+                else:
+                    self.send_response(200)
+                body = data[start:]
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if outer._drop_times > 0:
+                    outer._drop_times -= 1
+                    self.wfile.write(body[: outer._drop_bytes])
+                    self.wfile.flush()
+                    self.connection.close()
+                    return
+                self.wfile.write(body)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    part_size = 1
+
+    def drop_after(self, bytes_: int, times: int) -> None:
+        self._drop_bytes, self._drop_times = bytes_, times
+
+    def redirect_to(self, url: str) -> None:
+        self._redirect = url
+
+    def package(self, size: int, parts: int = 1, name: str = "zvirka-setup-0.5.1.exe") -> Package:
+        self.payload = bytes((i * 7) % 251 for i in range(size))
+        self.part_size = -(-size // parts)
+        chunks = [self.payload[i * self.part_size : (i + 1) * self.part_size] for i in range(parts)]
+        urls = [f"http://127.0.0.1:{self.port}/{name}.part-{i:02d}/{i}" for i in range(parts)]
+        if parts == 1:
+            urls = [f"http://127.0.0.1:{self.port}/{name}/0"]
+        return Package(
+            tuple(Part(u, len(c)) for u, c in zip(urls, chunks, strict=True)),
+            hashlib.sha256(self.payload).hexdigest(), size, name,
+        )  # fmt: skip
+
+    def close(self):
+        self.httpd.shutdown()

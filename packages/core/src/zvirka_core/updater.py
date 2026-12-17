@@ -6,8 +6,14 @@ never load this module. See docs/superpowers/specs/2026-12-17-update-button-desi
 
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
+import logging
 import re
+import threading
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +24,17 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .resources import bundled
 from .update_target import UpdateTarget, installed_model_id, manifest_urls, parse_version
+
+log = logging.getLogger(__name__)
+
+ALLOWED_HOSTS = frozenset(
+    {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
+)
+REQUIRE_HTTPS = True
+MANIFEST_TIMEOUT = 15
+READ_TIMEOUT = 30
+ATTEMPTS = 10
+CHUNK = 1 << 20
 
 
 class UpdateError(Exception):
@@ -124,3 +141,117 @@ def choose_package(manifest: Manifest, target: UpdateTarget, app_dir: Path | Non
     ):
         return manifest.update
     return manifest.full
+
+
+# ------------------------------------------------------------------ network
+
+
+def _check_url(url: str) -> None:
+    u = urlparse(url)
+    if (REQUIRE_HTTPS and u.scheme != "https") or u.hostname not in ALLOWED_HOSTS:
+        raise UpdateError("bad_download", "host not allowed")
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_Redirects)
+
+
+def _open(url: str, timeout: float, start: int = 0):
+    _check_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "zvirka-updater"})
+    if start:
+        req.add_header("Range", f"bytes={start}-")
+    return _opener.open(req, timeout=timeout)
+
+
+def fetch(url: str) -> bytes | None:
+    """GET a small file. None for 404 (no such release yet)."""
+    try:
+        with _open(url, MANIFEST_TIMEOUT) as r:
+            return r.read(1 << 20)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise UpdateError("offline", f"http {e.code}") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise UpdateError("offline", type(e).__name__) from e
+
+
+def _fetch_part(part: Part, path: Path, done_before: int, total: int, progress, cancel) -> None:
+    for attempt in range(1, ATTEMPTS + 1):
+        have = path.stat().st_size if path.exists() else 0
+        if have == part.size:
+            return
+        if have > part.size:
+            path.unlink()
+            have = 0
+        if cancel.is_set():
+            raise UpdateError("cancelled")
+        try:
+            with _open(part.url, READ_TIMEOUT, have) as r:
+                if have and r.status != 206:  # server ignored Range: start over
+                    have = 0
+                with open(path, "ab" if have else "wb") as out:
+                    while chunk := r.read(CHUNK):
+                        if cancel.is_set():
+                            raise UpdateError("cancelled")
+                        out.write(chunk)
+                        have += len(chunk)
+                        progress(done_before + have, total)
+        except UpdateError:
+            raise
+        except OSError as e:
+            if isinstance(e, urllib.error.URLError | TimeoutError | ConnectionError):
+                log.info("part dropped at attempt %d (%s)", attempt, type(e).__name__)
+                continue
+            if isinstance(e, urllib.error.HTTPError):
+                continue
+            raise UpdateError("disk", type(e).__name__) from e
+        except http.client.HTTPException:
+            continue
+    if (path.stat().st_size if path.exists() else 0) != part.size:
+        raise UpdateError("offline", "download kept failing")
+
+
+def download(
+    package: Package, dest: Path, progress: Callable[[int, int], None], cancel: threading.Event
+) -> Path:
+    """Download all parts into `dest`, join them, verify size and SHA-256; return the exe path."""
+    created: list[Path] = []
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        done = 0
+        paths = []
+        for i, part in enumerate(package.parts):
+            path = dest / f"{package.name}.part-{i:02d}"
+            created.append(path)
+            _fetch_part(part, path, done, package.size, progress, cancel)
+            paths.append(path)
+            done += part.size
+        exe = dest / package.name
+        created.append(exe)
+        h = hashlib.sha256()
+        with open(exe, "wb") as out:
+            for path in paths:
+                with open(path, "rb") as f:
+                    while chunk := f.read(CHUNK):
+                        h.update(chunk)
+                        out.write(chunk)
+        for path in paths:
+            path.unlink()
+        if exe.stat().st_size != package.size or h.hexdigest() != package.sha256:
+            raise UpdateError("bad_download", "checksum")
+        return exe
+    except OSError as e:
+        for p in created:
+            p.unlink(missing_ok=True)
+        raise UpdateError("disk", type(e).__name__) from e
+    except UpdateError:
+        for p in created:
+            p.unlink(missing_ok=True)
+        raise
