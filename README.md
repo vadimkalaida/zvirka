@@ -10,7 +10,7 @@ Two separate offline Windows programs that share one codebase:
 
 Neither program ever uses the network. Client data is never sent anywhere or saved.
 
-Each program has its own version, build workflow, installer and GitHub pre-release, so one can be
+Each program has its own version, build workflow, installer and GitHub release, so one can be
 released without the other. «Звірка» carries no AI model: its installer is small and builds quickly.
 
 - Split design: `docs/superpowers/specs/2026-12-11-split-into-two-programs-design.md`
@@ -89,14 +89,32 @@ Decisions from the spike:
   in `packages/core/src/zvirka_core/places.py`.
 - **App icons:** drawn by `packages/core/scripts/make_icon.py`.
 
-## Releases
+## Releases and updates
 
 Both workflows are started by hand (Actions tab → Run workflow, or
 `gh workflow run build-passport.yml --ref main` / `gh workflow run build-handwriting.yml --ref main`)
-or by pushing a `passport-v*` / `handwriting-v*` tag. Each publishes a pre-release,
-`passport-installer-<version>` or `handwriting-installer-<version>`, with a SHA-256 of the
-installer (`scripts/publish_release.sh`). An installer that fits in one release file (≤ 1900 MiB,
-like «Звірка») is published as the `.exe` itself; a bigger one («Рукопис» with its AI model) is
-split into parts under GitHub's 2 GiB per-file limit.
-Release files don't count toward the Actions storage quota, which one ~3 GB artifact exhausts.
-The old combined program's releases (`installer-0.3.x`) are kept.
+or by pushing a `passport-v*` / `handwriting-v*` tag. Each (`scripts/publish_release.py`):
+
+1. refuses a version that is not newer than the published one (tick **force** when starting the
+   workflow to republish the same version);
+2. publishes release `passport-installer-<version>` / `handwriting-installer-<version>` with a
+   SHA-256. An installer that fits in one release file (≤ 1900 MiB, like «Звірка») is the `.exe`
+   itself; a bigger one («Рукопис» with its AI model) is split into parts under GitHub's 2 GiB
+   per-file limit. «Рукопис» also gets a small program-only installer, `rukopys-update-<version>.exe`;
+3. signs a manifest (`latest.json` + `latest.json.sig`, Ed25519) and uploads it to the fixed release
+   `passport-channel` / `handwriting-channel`.
+
+**The «Перевірити оновлення» button** in each program reads that manifest (the only network
+access either program has; it loads only when the button is clicked), checks the signature
+against the public key in `packages/core/src/zvirka_core/data/update_public_key.txt`, downloads
+the installer, verifies its SHA-256 and runs it silently. «Рукопис» downloads the small installer
+(~200 MB) when the installed AI model (`models/model_id.txt`) is the one the new version needs,
+and the full ~3 GB one otherwise. The private signing key exists only as the GitHub secret
+`UPDATE_SIGNING_KEY`; if it is lost, make a new one (`publish_release.py make-key`) — programs
+with the old public key then need one manual reinstall.
+
+To ship an update: bump the version (`pyproject.toml`, `__init__.py`, `installer.iss`), add a
+`## <version>` entry at the top of the program's `CHANGES_uk.txt` (its text is what the update
+dialog shows), push, and start the build. Version 0.5.0 is the first with the button; 0.4.x must be
+installed by hand once. Release files don't count toward the Actions storage quota. The old
+combined program's releases (`installer-0.3.x`) and the 0.4.0 pre-releases are kept.

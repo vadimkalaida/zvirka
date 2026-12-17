@@ -27,7 +27,7 @@ optional local AI model for cursive. No network access, ever.*
 
 ## Встановлення на Windows
 
-1. Запустіть `rukopys-setup-0.4.0.exe` (~3 ГБ — разом з моделлю ШІ). Права адміністратора не
+1. Запустіть `rukopys-setup-0.5.0.exe` (~3 ГБ — разом з моделлю ШІ). Права адміністратора не
    потрібні. «Рукопис» встановлюється окремо від «Звірки» і її не змінює.
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
@@ -59,12 +59,12 @@ The AI model is looked up in the built app's bundle, then `$ZVIRKA_VLM_DIR`, the
     (`gh workflow run build-handwriting.yml --ref main`). It runs the shared and «Рукопис» tests,
     fetches the AI model and llama.cpp (checksum-verified, cached), builds the app, runs the
     built app's `--self-test` and an AI recognition smoke test, and publishes the installer as the
-    pre-release `handwriting-installer-<version>`, split into parts under 2 GiB.
+    release `handwriting-installer-<version>`, split into parts under 2 GiB.
   - **Download the installer** (joins the parts and verifies the result):
     ```
-    gh release download handwriting-installer-0.4.0 -D rukopys-installer && cd rukopys-installer \
-      && cat rukopys-setup-0.4.0.exe.part-* > rukopys-setup-0.4.0.exe \
-      && shasum -a 256 -c rukopys-setup-0.4.0.exe.sha256
+    gh release download handwriting-installer-0.5.0 -D rukopys-installer && cd rukopys-installer \
+      && cat rukopys-setup-0.5.0.exe.part-* > rukopys-setup-0.5.0.exe \
+      && shasum -a 256 -c rukopys-setup-0.5.0.exe.sha256
     ```
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6.5.2+: `uv sync --all-packages`,
     `uv run python packages/handwriting/scripts/fetch_vlm_assets.py --windows-runtime`, the

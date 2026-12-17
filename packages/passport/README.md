@@ -34,10 +34,10 @@ shows mismatches. No network access, ever.*
 
 ## Встановлення на Windows
 
-1. Запустіть `zvirka-setup-0.4.0.exe`. Права адміністратора не потрібні.
+1. Запустіть `zvirka-setup-0.5.0.exe`. Права адміністратора не потрібні.
    Якщо вже встановлена стара «Звірка» (0.3.x, з меню «Паспорт / Рукопис»), нова встановиться
    **замість неї** і звільнить ~2,7 ГБ: розпізнавання рукописів тепер у програмі **«Рукопис»** —
-   встановіть і її (`rukopys-setup-0.4.0.exe`).
+   встановіть і її (`rukopys-setup-0.5.0.exe`).
 2. Якщо Windows покаже «Windows захистив ваш ПК» — натисніть **«Докладніше» → «Виконати
    все одно»** (так буває з програмами без платного цифрового підпису; це один раз).
 3. Перевірка встановлення: меню Пуск → «Звірка» → «Перевірити встановлення (самоперевірка)» — має
@@ -62,13 +62,13 @@ uv run python packages/passport/scripts/make_fixtures.py   # re-render synthetic
   - GitHub Actions: run the `build-passport` workflow
     (`gh workflow run build-passport.yml --ref main`). It runs the shared and «Звірка» tests,
     builds the app, runs the built app's `--self-test`, and publishes the installer as the
-    pre-release `passport-installer-<version>`. It never downloads the AI model.
+    release `passport-installer-<version>`. It never downloads the AI model.
     First run (0.4.0, 2026-12-11): **6 min 26 s**, installer **~105 MB** (the 0.3.x program with
     the AI model took ~13 min and ~3 GB).
   - **Download the installer** — a single `.exe` (verify it with the `.sha256` next to it):
     ```
-    gh release download passport-installer-0.4.0 -D zvirka-installer && cd zvirka-installer \
-      && shasum -a 256 -c zvirka-setup-0.4.0.exe.sha256
+    gh release download passport-installer-0.5.0 -D zvirka-installer && cd zvirka-installer \
+      && shasum -a 256 -c zvirka-setup-0.5.0.exe.sha256
     ```
     Installing it over the old 0.3.x program upgrades it in place and removes the old AI model.
   - Or on any Windows PC with Python 3.12 + uv + Inno Setup 6: `uv sync --all-packages`, the

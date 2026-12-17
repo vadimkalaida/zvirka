@@ -576,7 +576,7 @@ wheels = [
 
 [[package]]
 name = "zvirka-core"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "cryptography" },
@@ -605,7 +605,7 @@ requires-dist = [
 
 [[package]]
 name = "zvirka-handwriting"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "packages/handwriting" }
 dependencies = [
     { name = "python-docx" },
@@ -620,7 +620,7 @@ requires-dist = [
 
 [[package]]
 name = "zvirka-passport"
-version = "0.4.0"
+version = "0.5.0"
 source = { editable = "packages/passport" }
 dependencies = [
     { name = "zvirka-core" },

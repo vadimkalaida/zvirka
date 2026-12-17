@@ -17,7 +17,7 @@
 #endif
 
 #define AppName "Рукопис"
-#define AppVersion "0.4.0"
+#define AppVersion "0.5.0"
 #define AppExe "Rukopys.exe"
 #define AppIdBare "{33547A54-5382-43AC-9371-4F88D844F9DC}"
 

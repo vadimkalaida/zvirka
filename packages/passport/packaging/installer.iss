@@ -3,7 +3,7 @@
 ; Installs per-user (no administrator rights needed), Ukrainian installer language.
 
 #define AppName "Звірка"
-#define AppVersion "0.4.0"
+#define AppVersion "0.5.0"
 #define AppExe "Zvirka.exe"
 
 [Setup]
