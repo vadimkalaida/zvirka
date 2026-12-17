@@ -33,8 +33,9 @@ def test_handwriting_installer_is_a_separate_program():
 def test_handwriting_release_tag_does_not_trigger_a_build():
     wf = HANDWRITING_WF.read_text(encoding="utf-8")
     assert 'tags: ["handwriting-v*"]' in wf and "handwriting-installer" in wf
-    assert not fnmatch("handwriting-installer-0.4.0", "handwriting-v*")
-    assert "bash ../../scripts/publish_release.sh" in wf
+    for tag in ("handwriting-installer-0.5.0", "handwriting-channel"):
+        assert not fnmatch(tag, "handwriting-v*"), tag  # a release must not start a build
+    assert "publish_release.py publish" in wf
 
 
 # ------------------------------------------------------------------ update variants
@@ -110,3 +111,14 @@ def test_silent_update_reopens_the_program_only_when_asked():
         t = path.read_text(encoding="utf-8")
         assert "Check: WizardSilent and ShouldRelaunch" in t and "/RELAUNCH" in t
         assert "skipifsilent" in t  # a manual install still offers "launch"
+
+
+def test_handwriting_workflow_builds_and_tests_both_installers():
+    wf = HANDWRITING_WF.read_text(encoding="utf-8")
+    assert "/DUpdateOnly" in wf and "/DModelId=" in wf
+    assert "publish_release.py model-id" in wf
+    assert (
+        "rukopys-update-" in wf and "--self-test" in wf
+    )  # program-only installer, over a full one
+    assert "--model-id" in wf  # the manifest records which model the installer expects
+    assert r"build\dist\rukopys\models" in wf  # the model is copied next to the exe

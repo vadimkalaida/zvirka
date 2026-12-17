@@ -3,6 +3,11 @@ name: build-handwriting
 # «Рукопис» (handwriting → text) with the bundled offline AI model (~3 GB installer).
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Republish the same version (otherwise a version that is not newer is refused)"
+        type: boolean
+        default: false
   push:
     tags: ["handwriting-v*"]
 
@@ -24,6 +29,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --all-packages
 
+      - name: Signing key present
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: test -n "$UPDATE_SIGNING_KEY" || { echo "secret UPDATE_SIGNING_KEY is empty"; exit 1; }
+
       - name: Tests (shared code + «Рукопис»)
         run: uv run pytest packages/core/tests packages/handwriting/tests
 
@@ -39,6 +50,15 @@ jobs:
       - name: Build app (PyInstaller)
         run: uv run pyinstaller packages/handwriting/packaging/rukopys.spec --noconfirm --distpath build/dist --workpath build/work
 
+      # The AI model lives next to the program ({app}\models), not in _internal, so a
+      # program-only update leaves it alone. The self-tests below run on this exact layout.
+      - name: Put the AI model next to the built app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build\dist\rukopys\models | Out-Null
+          Copy-Item packages\handwriting\packaging\vlm\models\*.gguf build\dist\rukopys\models\
+          "MODEL_ID=$(uv run python scripts/publish_release.py model-id packages/handwriting/packaging/vlm_assets.json)" >> $env:GITHUB_ENV
+
       - name: Self-test the built app (OCR + AI model installed)
         run: build\dist\rukopys\rukopys-cli.exe --self-test
 
@@ -50,21 +70,44 @@ jobs:
           $out
           if (-not ($out -match "Шевченка")) { throw "AI handwriting output does not contain expected text" }
 
-      - name: Build installer (Inno Setup)
+      - name: Build installers (Inno Setup) - full and program-only
         shell: pwsh
         run: |
           choco upgrade innosetup -y --no-progress   # 6.5.2+ needed for a >2 GB single installer
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "${env:ProgramFiles}\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1
           if (-not $iscc) { throw "ISCC.exe not found" }
-          & $iscc.FullName packages\handwriting\packaging\installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          & $iscc.FullName "/DModelId=$env:MODEL_ID" packages\handwriting\packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (full installer)" }
+          & $iscc.FullName "/DModelId=$env:MODEL_ID" /DUpdateOnly packages\handwriting\packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (program-only installer)" }
 
-      # Only main or a «Рукопис» version tag may replace the release (not a dispatch from another
-      # branch). See scripts/publish_release.sh for why it is a release split into parts.
-      - name: Publish installer as a release (parts under 2 GiB)
+      # What the update button does to a real installation: full install, then the small installer
+      # over it. The AI model must still be found afterwards. No /RELAUNCH: no window opens here.
+      - name: Program-only installer over a full install keeps the model
+        shell: pwsh
+        run: |
+          $full = Get-ChildItem build\installer\rukopys-setup-*.exe | Select-Object -First 1
+          $upd = Get-ChildItem build\installer\rukopys-update-*.exe | Select-Object -First 1
+          Start-Process $full.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\rk" -Wait
+          if (-not (Test-Path C:\rk\models\model_id.txt)) { throw "full installer did not write model_id.txt" }
+          Start-Process $upd.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $out = & C:\rk\rukopys-cli.exe --self-test
+          $out
+          if (-not ($out -match "AI model: OK") -or -not ($out -match "self-test: OK")) { throw "self-test after the program-only update failed" }
+          if (-not (Test-Path C:\rk\models\model_id.txt)) { throw "the update removed the model" }
+
+      # Only main or a «Рукопис» version tag may publish (not a dispatch from another branch).
+      # Publishes release handwriting-installer-<ver> (parts under 2 GiB) and the signed update
+      # manifest on the handwriting-channel release (see scripts/publish_release.py).
+      - name: Publish installers and update manifest
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/handwriting-v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: cd build/installer && bash ../../scripts/publish_release.sh rukopys-setup handwriting-installer «Рукопис»
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          cd build/installer
+          uv run python ../../scripts/publish_release.py publish --program rukopys --channel handwriting \
+            --tag-prefix handwriting-installer --title «Рукопис» --model-id "$MODEL_ID" \
+            --changes ../../packages/handwriting/CHANGES_uk.txt ${{ inputs.force && '--force' || '' }}
