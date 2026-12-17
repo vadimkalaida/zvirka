@@ -35,7 +35,7 @@ ALLOWED_HOSTS = frozenset(
 REQUIRE_HTTPS = True
 MANIFEST_TIMEOUT = 15
 READ_TIMEOUT = 30
-ATTEMPTS = 10
+ATTEMPTS = 10  # failures in a row, per part
 CHUNK = 1 << 20
 
 
@@ -184,9 +184,23 @@ def fetch(url: str) -> bytes | None:
         raise UpdateError("offline", type(e).__name__) from e
 
 
+BACKOFF = (2, 4, 8, 16, 30)  # seconds to wait after the 1st, 2nd, ... failure in a row
+
+
+def _pause(cancel: threading.Event, seconds: float) -> None:
+    cancel.wait(seconds)  # a cancel wakes it at once
+
+
+def _size(path: Path) -> int:
+    return path.stat().st_size if path.exists() else 0
+
+
 def _fetch_part(part: Part, path: Path, done_before: int, total: int, progress, cancel) -> None:
-    for attempt in range(1, ATTEMPTS + 1):
-        have = path.stat().st_size if path.exists() else 0
+    """Download one part, resuming after drops. Gives up only after ATTEMPTS failures IN A ROW
+    (a failure that still made progress doesn't count), waiting a little longer each time."""
+    failures = 0
+    while True:
+        have = _size(path)
         if have == part.size:
             return
         if have > part.size:
@@ -194,30 +208,35 @@ def _fetch_part(part: Part, path: Path, done_before: int, total: int, progress, 
             have = 0
         if cancel.is_set():
             raise UpdateError("cancelled")
+        before = have
         try:
-            with _open(part.url, READ_TIMEOUT, have) as r:
+            with _open(part.url, READ_TIMEOUT, have) as r:  # any error here or in read() is network
                 if have and r.status != 206:  # server ignored Range: start over
                     have = 0
-                with open(path, "ab" if have else "wb") as out:
+                try:
+                    out = open(path, "ab" if have else "wb")
+                except OSError as e:
+                    raise UpdateError("disk", type(e).__name__) from e
+                with out:
                     while chunk := r.read(CHUNK):
                         if cancel.is_set():
                             raise UpdateError("cancelled")
-                        out.write(chunk)
+                        try:
+                            out.write(chunk)
+                        except OSError as e:
+                            raise UpdateError("disk", type(e).__name__) from e
                         have += len(chunk)
                         progress(done_before + have, total)
         except UpdateError:
             raise
-        except OSError as e:
-            if isinstance(e, urllib.error.URLError | TimeoutError | ConnectionError):
-                log.info("part dropped at attempt %d (%s)", attempt, type(e).__name__)
-                continue
-            if isinstance(e, urllib.error.HTTPError):
-                continue
-            raise UpdateError("disk", type(e).__name__) from e
-        except http.client.HTTPException:
-            continue
-    if (path.stat().st_size if path.exists() else 0) != part.size:
-        raise UpdateError("offline", "download kept failing")
+        except (OSError, http.client.HTTPException) as e:  # URLError, TLS, timeouts, resets
+            log.info("part dropped (%s)", type(e).__name__)
+        if _size(path) == part.size:
+            return
+        failures = 0 if _size(path) > before else failures + 1
+        if failures >= ATTEMPTS:
+            raise UpdateError("offline", "download kept failing")
+        _pause(cancel, BACKOFF[min(max(failures, 1), len(BACKOFF)) - 1])
 
 
 def download(
@@ -253,9 +272,10 @@ def download(
         for p in created:
             p.unlink(missing_ok=True)
         raise UpdateError("disk", type(e).__name__) from e
-    except UpdateError:
-        for p in created:
-            p.unlink(missing_ok=True)
+    except UpdateError as e:
+        if e.kind not in ("offline", "cancelled"):  # keep finished parts: the retry resumes
+            for p in created:
+                p.unlink(missing_ok=True)
         raise
 
 

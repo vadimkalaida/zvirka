@@ -139,6 +139,30 @@ def test_closing_during_download_cancels_and_installs_nothing(qtbot, monkeypatch
     assert launched == []
 
 
+def test_installer_that_cannot_start_shows_an_error_and_keeps_the_program(qtbot, monkeypatch,
+                                                                          tmp_path):  # fmt: skip
+    from PySide6.QtWidgets import QApplication
+
+    from zvirka_core import updater
+    from zvirka_core.ui import update_dialog
+
+    _dialog_env(monkeypatch, tmp_path)
+
+    def blocked(exe):
+        raise PermissionError("blocked by antivirus")
+
+    monkeypatch.setattr(updater, "launch_installer", blocked)
+    quit_called = []
+    monkeypatch.setattr(QApplication, "quit", lambda: quit_called.append(1))
+    dlg = update_dialog.UpdateDialog(ZV_050, tmp_path)
+    qtbot.addWidget(dlg)
+    dlg.show()
+    qtbot.waitUntil(lambda: dlg.yes_btn.isVisible(), timeout=5000)
+    dlg.yes_btn.click()
+    qtbot.waitUntil(lambda: S.UPDATE_ERR_LAUNCH in dlg.message.text(), timeout=5000)
+    assert dlg.cancel_btn.isVisible() and not quit_called
+
+
 def test_latest_version_message(qtbot, monkeypatch, tmp_path):
     from zvirka_core.ui import update_dialog
 

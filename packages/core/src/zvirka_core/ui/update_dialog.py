@@ -40,8 +40,7 @@ class _Worker(QThread):
             if self.package is None:
                 self.checked.emit(updater.check(self.target))
                 return
-            manifest_version = self.version
-            dest = download_dir(self.target.program, manifest_version)
+            dest = download_dir(self.target.program, f"{self.version}-{self.package.sha256[:12]}")
             exe = updater.download(
                 self.package, dest, lambda d, t: self.progress.emit(d, t), self.cancel
             )
@@ -133,7 +132,11 @@ class UpdateDialog(QDialog):
             return
         self.message.setText(S.UPDATE_INSTALLING)
         self.cancel_btn.setVisible(False)
-        updater.launch_installer(exe)
+        try:
+            updater.launch_installer(exe)
+        except OSError:  # e.g. antivirus blocked the exe: the program stays as it is
+            self._failed("launch")
+            return
         QApplication.quit()
 
     def _failed(self, kind: str) -> None:

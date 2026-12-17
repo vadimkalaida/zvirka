@@ -122,3 +122,10 @@ def test_handwriting_workflow_builds_and_tests_both_installers():
     )  # program-only installer, over a full one
     assert "--model-id" in wf  # the manifest records which model the installer expects
     assert r"build\dist\rukopys\models" in wf  # the model is copied next to the exe
+
+
+def test_over_install_step_proves_the_update_really_ran():
+    wf = HANDWRITING_WF.read_text(encoding="utf-8")
+    step = wf[wf.index("Program-only installer over a full install") :]
+    assert step.count("-PassThru") >= 2 and step.count(".ExitCode") >= 2  # both installers succeed
+    assert "stale.txt" in step  # a marker in _internal that only a real update removes

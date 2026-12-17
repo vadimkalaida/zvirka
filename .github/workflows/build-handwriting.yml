@@ -88,9 +88,15 @@ jobs:
         run: |
           $full = Get-ChildItem build\installer\rukopys-setup-*.exe | Select-Object -First 1
           $upd = Get-ChildItem build\installer\rukopys-update-*.exe | Select-Object -First 1
-          Start-Process $full.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\rk" -Wait
+          $p = Start-Process $full.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=C:\rk" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "full installer failed: exit code $($p.ExitCode)" }
           if (-not (Test-Path C:\rk\models\model_id.txt)) { throw "full installer did not write model_id.txt" }
-          Start-Process $upd.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          # A marker only a real update removes (it replaces _internal as a whole). If the
+          # program-only installer refused to run, the marker stays and this step fails.
+          Set-Content C:\rk\_internal\stale.txt "old"
+          $p = Start-Process $upd.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "program-only installer failed: exit code $($p.ExitCode)" }
+          if (Test-Path C:\rk\_internal\stale.txt) { throw "the program-only installer did not run (stale.txt still there)" }
           $out = & C:\rk\rukopys-cli.exe --self-test
           $out
           if (-not ($out -match "AI model: OK") -or -not ($out -match "self-test: OK")) { throw "self-test after the program-only update failed" }
