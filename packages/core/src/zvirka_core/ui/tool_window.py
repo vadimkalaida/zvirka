@@ -6,13 +6,16 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QWidget
 
 from .. import strings_uk as S
+from ..update_target import UpdateTarget, cleanup_downloads
 from .engine_loader import EngineLoader
 
 
 class ToolWindow(QMainWindow):
     """Hosts `page`, which provides set_engine(), paste_from_clipboard() and wait_for_worker()."""
 
-    def __init__(self, page: QWidget, title: str, engine=None):
+    def __init__(
+        self, page: QWidget, title: str, engine=None, update_target: UpdateTarget | None = None
+    ):
         super().__init__()
         self.setWindowTitle(title)
         self.resize(1320, 900)
@@ -20,6 +23,13 @@ class ToolWindow(QMainWindow):
         self.engine = engine
         self._loader: EngineLoader | None = None
         self.setCentralWidget(page)
+
+        if update_target is not None:
+            from .update_bar import UpdateBar  # no network code is imported here
+
+            cleanup_downloads(update_target.program)  # leftovers of an earlier update
+            is_busy = getattr(page, "is_busy", lambda: False)
+            self.statusBar().addPermanentWidget(UpdateBar(update_target, is_busy, self))
 
         paste = QShortcut(QKeySequence.StandardKey.Paste, self)
         paste.activated.connect(self._paste)

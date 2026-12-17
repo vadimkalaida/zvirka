@@ -107,6 +107,9 @@ class HandwritingPage(QWidget):
 
     # ---------------------------------------------------------------- state
 
+    def is_busy(self) -> bool:
+        return self._worker is not None
+
     def set_engine(self, engine) -> None:
         self.engine = engine
         self._update_buttons()

@@ -166,3 +166,20 @@ def test_paste_goes_to_the_tool(main, fixture_image):
     QGuiApplication.clipboard().setImage(_qimage(fixture_image, "pol_id_card_synthetic.png"))
     main._paste()  # the window's Ctrl+V
     assert len(main.page.pp_zone.images) == 1
+
+
+def test_main_window_has_an_update_button_for_this_program(main):
+    from PySide6.QtWidgets import QPushButton
+
+    from passcheck import __version__
+
+    assert main.findChild(QPushButton, "UpdateButton") is not None
+    from zvirka_core.ui.update_bar import UpdateBar
+
+    t = main.findChild(UpdateBar).target
+    assert (t.program, t.channel, t.version, t.model_files) == (
+        "zvirka",
+        "passport",
+        __version__,
+        (),
+    )

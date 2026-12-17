@@ -98,3 +98,15 @@ def test_handwriting_clear(hw, fixture_image):
     hw.clear()
     assert hw.zone.images == [] and hw.editor.toPlainText() == ""
     assert not hw.copy_btn.isEnabled()
+
+
+def test_main_window_has_an_update_button_for_this_program(main):
+    from PySide6.QtWidgets import QPushButton
+
+    from rukopys import __version__, vlm
+    from zvirka_core.ui.update_bar import UpdateBar
+
+    assert main.findChild(QPushButton, "UpdateButton") is not None
+    t = main.findChild(UpdateBar).target
+    assert (t.program, t.channel, t.version) == ("rukopys", "handwriting", __version__)
+    assert t.model_files == (vlm.MODEL_FILE, vlm.MMPROJ_FILE)

@@ -11,6 +11,8 @@ import http.client
 import json
 import logging
 import re
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -255,3 +257,16 @@ def download(
         for p in created:
             p.unlink(missing_ok=True)
         raise
+
+
+INSTALLER_FLAGS = (
+    "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/CLOSEAPPLICATIONS", "/RELAUNCH",
+)  # fmt: skip
+
+
+def launch_installer(exe: Path) -> None:
+    """Start the verified installer detached; the caller then quits the program."""
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([str(exe), *INSTALLER_FLAGS], creationflags=flags, close_fds=True)
